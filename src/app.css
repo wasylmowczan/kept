@@ -1489,7 +1489,7 @@ a.pill {
 }
 .viewswitch {
 	display: inline-flex;
-	margin-left: auto;
+	flex: none;
 	padding: 2px;
 	border-radius: 9px;
 	background: var(--hover);
@@ -1669,8 +1669,9 @@ body.dragging .board .list:empty {
 		flex: 0 0 84%;
 		scroll-snap-align: start;
 	}
-	.viewswitch {
-		margin-left: 0;
+	/* Icons only, to leave room for the title. */
+	.viewswitch span {
+		display: none;
 	}
 	.board-hint {
 		margin-left: 0;

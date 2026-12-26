@@ -68,6 +68,22 @@
 			oninput={(e) => patch('projects', id, { title: e.currentTarget.value }, 500)}
 			onkeydown={blurOnEnter}
 		/>
+		<div class="viewswitch" role="group" aria-label="Show as">
+			<button
+				class:on={p.view !== 'board'}
+				aria-label="List"
+				aria-pressed={p.view !== 'board'}
+				onclick={() => patch('projects', id, { view: 'list' })}
+				><Icon n="list" cls="sm" /><span>List</span></button
+			>
+			<button
+				class:on={p.view === 'board'}
+				aria-label="Board"
+				aria-pressed={p.view === 'board'}
+				onclick={() => patch('projects', id, { view: 'board' })}
+				><Icon n="board" cls="sm" /><span>Board</span></button
+			>
+		</div>
 	</div>
 	<div class="vh-notes">
 		<AutoText
@@ -128,20 +144,6 @@
 				? 'Click again to delete project with its to-dos and notes'
 				: 'Delete'}</button
 		>
-		<div class="viewswitch" role="group" aria-label="Show as">
-			<button
-				class:on={p.view !== 'board'}
-				aria-pressed={p.view !== 'board'}
-				onclick={() => patch('projects', id, { view: 'list' })}
-				><Icon n="list" cls="sm" />List</button
-			>
-			<button
-				class:on={p.view === 'board'}
-				aria-pressed={p.view === 'board'}
-				onclick={() => patch('projects', id, { view: 'board' })}
-				><Icon n="board" cls="sm" />Board</button
-			>
-		</div>
 	</div>
 	{#if p.view === 'board'}<BoardTagHelper projectId={id} />{/if}
 {:else if view.type === 'area' && data.areas[view.id]}
