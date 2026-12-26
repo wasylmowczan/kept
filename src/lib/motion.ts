@@ -171,7 +171,7 @@ function ghost(s: Snap): HTMLElement | null {
 	const g = s.el;
 	for (const el of [g, ...g.querySelectorAll<HTMLElement>('[id]')]) el.removeAttribute('id');
 	for (const k of ['id', 'card', 'flip', 'key']) delete g.dataset[k];
-	g.classList.add('ghost');
+	g.classList.add('leaving');
 	g.classList.remove('sel');
 	g.inert = true;
 	g.setAttribute('aria-hidden', 'true');

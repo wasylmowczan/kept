@@ -169,7 +169,7 @@ class Gap {
 			play(GAP_MS);
 			return;
 		}
-		const next = s.before ?? s.list.querySelector<HTMLElement>(':scope > .ghost');
+		const next = s.before ?? s.list.querySelector<HTMLElement>(':scope > .leaving');
 		if (this.el.parentElement === s.list && this.after() === s.before) return;
 		capture({ within: this.within });
 		s.list.insertBefore(this.el, next);
@@ -179,7 +179,7 @@ class Gap {
 	/** The item right after the gap. */
 	private after() {
 		let n = this.el.nextElementSibling as HTMLElement | null;
-		while (n && (n.classList.contains('ghost') || n.style.display === 'none'))
+		while (n && (n.classList.contains('leaving') || n.style.display === 'none'))
 			n = n.nextElementSibling as HTMLElement | null;
 		return n;
 	}
