@@ -318,12 +318,34 @@ function resetLocal() {
 	saveCache();
 }
 
-/** Sends unsaved changes, signs out, and forgets the copy cached in this browser. */
-export async function signOut() {
-	flushAll();
-	for (let i = 0; i < 20 && (pending.size || inflight.size); i++)
-		await new Promise((r) => setTimeout(r, 150));
-	await authClient.signOut().catch(() => {});
+/**
+ * Sends unsaved changes, signs out, and then forgets the copy cached in this browser. If the changes
+ * can't be saved or the server can't be reached, it says so, keeps everything and stays signed in.
+ * `discard` signs out even when there are unsaved changes, which are lost.
+ */
+export async function signOut(discard = false) {
+	if (!discard && !(await saveEverything())) {
+		toast(
+			status.signedOut
+				? 'Your latest changes are not saved. Sign in again to save them.'
+				: 'Your latest changes could not be saved, so you are still signed in.',
+			{ label: 'Sign out anyway', fn: () => void signOut(true) }
+		);
+		return;
+	}
+	const failed = await authClient.signOut().then(
+		(r) => !!r.error,
+		() => true
+	);
+	if (failed) {
+		toast('Could not sign out. Check your connection and try again.');
+		return;
+	}
+	// Stop anything that could write the copy back before the page is gone.
+	verified = false;
+	clearTimeout(cacheTimer);
+	pending.clear();
+	inflight.clear();
 	try {
 		localStorage.removeItem(CACHE_KEY);
 		localStorage.removeItem(PENDING_KEY);
@@ -331,6 +353,17 @@ export async function signOut() {
 		/* ignore */
 	}
 	location.replace('/login');
+}
+
+/** Sends every unsaved change now and waits up to 3 seconds. True when nothing is left to save. */
+async function saveEverything() {
+	flushAll();
+	for (const key of [...pending.keys()]) void flush(key);
+	for (let i = 0; i < 20 && (pending.size || inflight.size); i++) {
+		if (!inflight.size && (status.offline || status.signedOut)) break;
+		await new Promise((r) => setTimeout(r, 150));
+	}
+	return !pending.size && !inflight.size;
 }
 
 // ------------------------------------------------------------ actions

@@ -25,6 +25,8 @@ const server = {
 	/** When set, answers instead of the normal behaviour. */
 	onWrite: null as Reply | null,
 	onSync: null as Reply | null,
+	onSignOut: null as Reply | null,
+	signOuts: 0,
 	get todos() {
 		return (this.accounts[this.user] ??= {});
 	},
@@ -59,8 +61,8 @@ async function open(): Promise<Store> {
 	closeTab();
 	vi.resetModules();
 	const mine = tab;
-	vi.stubGlobal('fetch', async (path: string, init: RequestInit = {}) => {
-		const reply = await answer(path, init).catch((e: unknown) => e);
+	vi.stubGlobal('fetch', async (path: string | URL, init: RequestInit = {}) => {
+		const reply = await answer(String(path), init).catch((e: unknown) => e);
 		if (mine !== tab) return new Promise(() => {});
 		if (reply instanceof Response) return reply;
 		throw reply;
@@ -75,6 +77,10 @@ async function answer(path: string, init: RequestInit): Promise<Response> {
 	if (path.startsWith('/api/sync')) {
 		server.syncs.push(Number(new URL(path, 'http://x').searchParams.get('since')));
 		return server.onSync ? server.onSync() : json(server.full());
+	}
+	if (path.endsWith('/api/auth/sign-out')) {
+		server.signOuts++;
+		return server.onSignOut ? server.onSignOut() : json({ success: true });
 	}
 	const method = init.method!;
 	const body = init.body ? (JSON.parse(init.body as string) as Todo) : null;
@@ -109,7 +115,9 @@ beforeEach(() => {
 		writes: [],
 		syncs: [],
 		onWrite: null,
-		onSync: null
+		onSync: null,
+		onSignOut: null,
+		signOuts: 0
 	});
 	for (const target of [window, document]) {
 		const add = target.addEventListener.bind(target);
@@ -374,6 +382,101 @@ describe('accounts', () => {
 		await tick(60_000);
 		expect(server.accounts.bob ?? {}).toEqual({});
 		expect(localStorage.getItem('kept-pending-v1')).not.toContain('Ann’s');
+	});
+});
+
+describe('signing out', () => {
+	const cached = () =>
+		(localStorage.getItem('kept-cache-v1') ?? '') + (localStorage.getItem('kept-pending-v1') ?? '');
+	const replace = vi.fn();
+
+	beforeEach(() => {
+		replace.mockClear();
+		vi.stubGlobal('location', { origin: 'http://kept.test', href: 'http://kept.test/', replace });
+	});
+
+	/** Signs out, waits, and returns the messages shown. */
+	async function leave(s: Store, discard = false) {
+		const { toasts } = await import('./toast.svelte');
+		const done = s.signOut(discard);
+		await tick(3100);
+		await done;
+		return toasts;
+	}
+
+	it('saves unfinished typing first, then clears this browser', async () => {
+		const s = await open();
+		s.put('todos', 'a', todo('Milk'), 5000);
+		await leave(s);
+		expect(server.todos.a.title).toBe('Milk');
+		expect(server.signOuts).toBe(1);
+		expect(replace).toHaveBeenCalledWith('/login');
+		await tick(1000);
+		expect(cached()).not.toContain('Milk');
+	});
+
+	it.each([
+		['the network is down', noNetwork],
+		['the server fails', () => json({}, 500)]
+	])('keeps everything and says so when %s', async (_, reply) => {
+		server.todos.a = todo('Milk');
+		const s = await open();
+		await tick(400);
+		server.onSignOut = reply;
+		const toasts = await leave(s);
+		expect(server.signOuts).toBe(1);
+		expect(toasts.map((t) => t.msg).join()).toContain('Could not sign out');
+		expect(replace).not.toHaveBeenCalled();
+		expect(cached()).toContain('Milk');
+	});
+
+	it('stays signed in while a change cannot be saved, and saves it later', async () => {
+		const s = await open();
+		server.onWrite = noNetwork;
+		s.put('todos', 'a', todo('Milk'));
+		const toasts = await leave(s);
+		expect(toasts.map((t) => t.msg).join()).toContain('could not be saved');
+		expect(server.signOuts).toBe(0);
+		expect(replace).not.toHaveBeenCalled();
+		expect(cached()).toContain('Milk');
+
+		server.onWrite = null;
+		await tick(5000);
+		expect(server.todos.a.title).toBe('Milk');
+	});
+
+	it('does not lose a change that the server never answers', async () => {
+		const s = await open();
+		server.onWrite = held(noNetwork).reply;
+		s.put('todos', 'a', todo('Milk'));
+		await leave(s);
+		expect(server.signOuts).toBe(0);
+		expect(cached()).toContain('Milk');
+	});
+
+	it('sends a waiting change at once when the connection is back', async () => {
+		const s = await open();
+		server.onWrite = noNetwork;
+		s.put('todos', 'a', todo('Milk'));
+		await tick(100);
+		server.onWrite = null;
+		await leave(s);
+		expect(server.todos.a.title).toBe('Milk');
+		expect(replace).toHaveBeenCalledWith('/login');
+	});
+
+	it('discards unsaved changes only when asked to', async () => {
+		const s = await open();
+		server.onWrite = noNetwork;
+		s.put('todos', 'a', todo('Milk'));
+		const toasts = await leave(s);
+		const { action } = toasts.at(-1)!;
+		expect(action?.label).toBe('Sign out anyway');
+		action!.fn();
+		await tick(6000);
+		expect(server.signOuts).toBe(1);
+		expect(replace).toHaveBeenCalledWith('/login');
+		expect(cached()).not.toContain('Milk');
 	});
 });
 

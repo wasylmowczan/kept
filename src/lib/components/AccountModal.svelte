@@ -11,6 +11,7 @@
 	let keys = $state<Key[]>([]);
 	let msg = $state('');
 	let busy = $state(false);
+	let leaving = $state(false);
 	const supported = typeof window !== 'undefined' && !!window.PublicKeyCredential;
 
 	async function load() {
@@ -46,6 +47,12 @@
 		const r = await authClient.passkey.deletePasskey({ id });
 		if (r?.error) msg = authError(r.error, 'Could not remove that passkey.');
 		await load();
+	}
+
+	async function leave() {
+		leaving = true;
+		await signOut();
+		leaving = false;
 	}
 
 	const when = (d: string | Date) =>
@@ -100,7 +107,9 @@
 			{#if msg}<p class="msg" role="status">{msg}</p>{/if}
 
 			<div class="foot">
-				<button class="btn ghost" onclick={signOut}><Icon n="logout" cls="sm" /> Sign out</button>
+				<button class="btn ghost" onclick={leave} disabled={leaving}
+					><Icon n="logout" cls="sm" /> {leaving ? 'Signing out…' : 'Sign out'}</button
+				>
 			</div>
 		</div>
 	</div>
