@@ -47,7 +47,11 @@ function build(origin: string) {
 					// ALLOWED_EMAILS (plus OWNER_EMAIL) limits who can create an account. Empty = anyone.
 					before: async (user) => {
 						if (allowed.size && !allowed.has(user.email.toLowerCase())) {
-							throw new APIError('FORBIDDEN', { message: 'This app is invite-only.' });
+							// The code makes Better Auth return to the sign-in page, which explains it.
+							throw new APIError('FORBIDDEN', {
+								code: 'invite_only',
+								message: 'This app is invite-only.'
+							});
 						}
 					},
 					// The owner's first sign-in takes over the to-dos from the single-password version.

@@ -235,7 +235,7 @@ npm test            # tests
 npx prettier --write <the files you changed>
 ```
 
-Every pull request is type-checked, tested and built automatically.
+Every pull request is checked for formatting and types, tested and built automatically.
 
 - **Bugs:** open an issue with what you did, what you expected and what happened, plus your browser and device. Leave out private to-dos and email addresses.
 - **Security problems:** please don't open a public issue. Report them privately through **Security → Report a vulnerability** on the GitHub repository.

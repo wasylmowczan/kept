@@ -106,6 +106,8 @@ export async function startApp() {
 		return {
 			/** Status of Google's redirect back to the app: 302 when signed in. */
 			status: landed.status,
+			/** Where that redirect goes. */
+			location: landed.headers.get('location'),
 			call,
 			put: (path: string, body: unknown) => call('PUT', `/api/${path}`, body),
 			del: (path: string) => call('DELETE', `/api/${path}`),
