@@ -9,6 +9,8 @@ import { jwt } from 'better-auth/plugins';
 /** What a connected assistant may do. Read-only connections only get the first. */
 export const READ = 'todos:read';
 export const WRITE = 'todos:write';
+/** Lets an app renew its access by itself, until the person disconnects it. */
+export const OFFLINE = 'offline_access';
 
 /** The address assistants connect to. Their access tokens are only valid there. */
 export const mcpUrl = (origin: string) => `${origin}/mcp`;
@@ -34,7 +36,7 @@ const assistants = (origin: string) => [
 		resource: mcpUrl(origin),
 		loginPage: '/login',
 		consentPage: '/connect',
-		scopes: [READ, WRITE, 'offline_access'],
+		scopes: [READ, WRITE, OFFLINE],
 		grantTypes: ['authorization_code', 'refresh_token'],
 		// Assistants introduce themselves, either like this or with a public document (cimd below).
 		// That gives no access: the person still has to sign in and approve the connection.

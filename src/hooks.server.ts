@@ -1,5 +1,5 @@
 import type { Handle } from '@sveltejs/kit/hooks';
-import { canConnect } from '#lib/server/auth-options.ts';
+import { canConnect, OFFLINE } from '#lib/server/auth-options.ts';
 import { AuthNotConfigured, getAuth } from '#lib/server/auth.ts';
 import { serveMcp } from '#lib/server/mcp.ts';
 
@@ -24,6 +24,20 @@ function isCrossSiteForm(request: Request, url: URL) {
 	);
 }
 
+/**
+ * Lets an app that starts signing in stay connected. Without `offline_access` it gets no refresh token
+ * and is signed out after an hour, but many apps only ask for the scopes listed for /mcp, and MCP says
+ * not to list this one there. Apps that can't use refresh tokens still don't get any.
+ */
+function stayConnected(request: Request, url: URL) {
+	const scopes = url.searchParams.get('scope')?.split(' ').filter(Boolean);
+	// Without any scopes, Better Auth gives all of them.
+	if (request.method !== 'GET' || !scopes?.length || scopes.includes(OFFLINE)) return request;
+	const to = new URL(url);
+	to.searchParams.set('scope', [...scopes, OFFLINE].join(' '));
+	return new Request(to, request);
+}
+
 export const handle: Handle = async ({ event, resolve }) => {
 	const { pathname, origin } = event.url;
 
@@ -41,6 +55,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	if (isCrossSiteForm(event.request, event.url))
 		return Response.json({ error: 'Cross-site requests are not allowed' }, { status: 403 });
+
+	if (pathname === '/api/auth/oauth2/authorize')
+		return auth.handler(stayConnected(event.request, event.url));
 
 	// Better Auth's own endpoints: Google redirect and callback, passkeys, sessions, sign-out, and
 	// OAuth for assistants, which starts from the two /.well-known documents.
