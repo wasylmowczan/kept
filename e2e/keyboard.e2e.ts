@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test, today } from './app';
 
 const now = { when: today() };
@@ -76,20 +77,21 @@ test('Quick Find opens a list and a to-do', async ({ kept, page }) => {
 
 test('trackpad swipes', async ({ kept, page }) => {
 	await kept.open({ todos: { One: now } });
-	const swipe = async (dx: number) => {
-		for (let i = 0; i < 5; i++) await page.mouse.wheel(dx / 5, 0);
-	};
-	await kept.row('One').hover();
-	await swipe(-100);
+	// All steps at once: a pause between them, as on a busy computer, would end the swipe early.
+	const swipe = (on: Locator, dx: number) =>
+		on.evaluate((el, deltaX) => {
+			for (let i = 0; i < 5; i++)
+				el.dispatchEvent(new WheelEvent('wheel', { deltaX, bubbles: true, cancelable: true }));
+		}, dx / 5);
+	await swipe(kept.row('One'), -100);
 	await expect(page.getByPlaceholder('When')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await kept.settled();
-	await swipe(100);
+	await swipe(kept.row('One'), 100);
 	await expect(page.getByPlaceholder('Move to…')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await kept.settled();
 
-	await page.mouse.move(800, 600);
-	await swipe(120);
+	await swipe(page.locator('.scroll'), 120);
 	await expect(page.locator('.app')).toHaveClass(/slim/);
 });
