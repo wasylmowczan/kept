@@ -1,7 +1,15 @@
 <script lang="ts">
 	import { focusOnMount } from '../focus';
 	import { fmtLong, fmtShort, isDate } from '../dates';
-	import { isBuiltin, projStats, VIEWS, type View } from '../model';
+	import {
+		isBuiltin,
+		isEvening,
+		isSomeday,
+		projStats,
+		scheduled,
+		VIEWS,
+		type View
+	} from '../model';
 	import { completeProject, data, deleteArea, deleteProject, patch } from '../store.svelte';
 	import { toast } from '../toast.svelte';
 	import { ui } from '../ui.svelte';
@@ -56,6 +64,8 @@
 	{@const id = view.id}
 	{@const p = data.projects[id]}
 	{@const st = projStats(data, id)}
+	{@const eve = isEvening(p, ui.td)}
+	{@const due = scheduled(p) && p.when! <= ui.td}
 	{@const area = p.areaId ? data.areas[p.areaId] : undefined}
 	<div class="vh">
 		<span class="pie-wrap"><Pie pid={id} size={24} /></span>
@@ -115,6 +125,15 @@
 					: 'Complete project'}</button
 			>
 		{/if}
+		<button
+			class="pill"
+			title="When it starts"
+			onclick={(e) => (ui.pop = { type: 'when', project: id, rect: rect(e) })}
+		>
+			<span class="when" class:star={due && !eve} class:moon={eve}
+				><Icon n={isSomeday(p) ? 'box' : eve ? 'moon' : due ? 'star' : 'cal'} cls="sm" /></span
+			>{isSomeday(p) ? 'Someday' : eve ? 'This Evening' : p.when ? fmtShort(p.when) : 'When'}
+		</button>
 		<button
 			class="pill"
 			class:warn={isDate(p.deadline)}
@@ -188,6 +207,9 @@
 <style>
 	.accent {
 		color: var(--accent);
+		display: inline-flex;
+	}
+	.when {
 		display: inline-flex;
 	}
 	.pie-wrap {

@@ -46,19 +46,25 @@ export const list = <K extends keyof Data>(data: Data, kind: K) =>
 export const isOpen = (t: Todo) => t.status === 'open';
 /** Notes never get a date or a checkbox and never move to the Logbook. */
 export const isNote = (t: Todo) => t.type === 'note';
-export const scheduled = (t: Todo) => isDate(t.when);
+/** What decides when a to-do or a project shows up. */
+export type Dated = Pick<Todo, 'when' | 'evening' | 'deadline'>;
+export const scheduled = (t: Pick<Dated, 'when'>) => isDate(t.when);
 export const isInbox = (t: Todo) => t.inbox && !t.projectId && !t.areaId && !t.when;
-export const isToday = (t: Todo, td: string) =>
+export const isToday = (t: Dated, td: string) =>
 	(scheduled(t) && t.when! <= td) ||
 	(isDate(t.deadline) && t.deadline <= td && t.when !== 'someday');
-export const isEvening = (t: Todo, td: string) => t.evening && t.when === td;
-export const isSomeday = (t: Todo) => t.when === 'someday';
-export const isFuture = (t: Todo, td: string) => scheduled(t) && t.when! > td;
+export const isEvening = (t: Dated, td: string) => t.evening && t.when === td;
+export const isSomeday = (t: Pick<Dated, 'when'>) => t.when === 'someday';
+export const isFuture = (t: Dated, td: string) => scheduled(t) && t.when! > td;
 export const isAnytime = (t: Todo, td: string) => !isInbox(t) && !isSomeday(t) && !isFuture(t, td);
 export const projectDone = (data: Data, pid: string | null) => {
 	const p = pid ? data.projects[pid] : undefined;
 	return p ? p.status !== 'open' : false;
 };
+
+/** Whether a project is parked in Someday or has not started yet. One that is due does not wait. */
+export const isWaiting = (p: Dated, td: string) =>
+	(isSomeday(p) || isFuture(p, td)) && !isToday(p, td);
 
 export type OrderField = 'order' | 'todayOrder';
 export const ordOf = (t: Todo, f: OrderField) =>
@@ -257,6 +263,12 @@ export function whenFields(p: WhenChoice): Partial<Todo> {
 	return { when: p.date, evening: !!p.evening, inbox: false };
 }
 
+/** The fields that schedule a project. */
+export function projectWhen(p: WhenChoice): Pick<Project, 'when' | 'evening'> {
+	const { when = null, evening = false } = whenFields(p);
+	return { when, evening };
+}
+
 /** The fields that put an item in a project or area, or in neither. Only to-dos go to the Inbox. */
 export function homeFields(
 	t: Todo,
@@ -395,6 +407,12 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 		.filter((p) => p.status === 'open')
 		.sort(byOrder);
 
+	/** An undated to-do waits until its project starts. One with a date or deadline of its own does not. */
+	const waitsWithProject = (t: T) => {
+		const p = t.projectId ? data.projects[t.projectId] : undefined;
+		return !!p && isWaiting(p, td) && !scheduled(t) && !isDate(t.deadline);
+	};
+
 	const groupByHome = (items: T[], prefix: string, showWhen: boolean) => {
 		const out: Section[] = [];
 		// One scope for all groups: dragging to another one moves the item there.
@@ -462,6 +480,8 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 			const its = todos.filter((t) => isToday(t, td));
 			const main = its.filter((t) => !isEvening(t, td)).sort(byField('todayOrder'));
 			const eve = its.filter((t) => isEvening(t, td)).sort(byField('todayOrder'));
+			const projects = openProjects.filter((p) => isToday(p, td));
+			const eveProjects = projects.filter((p) => isEvening(p, td));
 			const s = [
 				sec({
 					key: 'today',
@@ -469,10 +489,11 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 					section: 'today',
 					field: 'todayOrder',
 					items: main,
+					projectsList: projects.filter((p) => !isEvening(p, td)),
 					showProject: true
 				})
 			];
-			if (eve.length)
+			if (eve.length || eveProjects.length)
 				s.push(
 					sec({
 						key: 'evening',
@@ -482,6 +503,7 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 						title: 'This Evening',
 						eve: true,
 						items: eve,
+						projectsList: eveProjects,
 						showProject: true
 					})
 				);
@@ -495,13 +517,14 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 			};
 		}
 		case 'upcoming': {
-			const dateOf = (t: Todo) =>
+			const dateOf = (t: Dated) =>
 				isFuture(t, td)
 					? t.when!
 					: !scheduled(t) && !isSomeday(t) && isDate(t.deadline) && t.deadline > td
 						? t.deadline
 						: null;
 			const its = todos.filter((t) => dateOf(t));
+			const projects = openProjects.filter((p) => dateOf(p));
 			const s: Section[] = [];
 			for (let i = 1; i <= 7; i++) {
 				const d = addDays(td, i);
@@ -513,43 +536,42 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 						scope: 'upcoming',
 						day: { num: dd.getDate(), label: i === 1 ? 'Tomorrow' : WDL[dd.getDay()] },
 						items: its.filter((t) => dateOf(t) === d).sort(byOrder),
+						projectsList: projects.filter((p) => dateOf(p) === d),
 						showProject: true,
 						keepEmpty: true
 					})
 				);
 			}
-			const later = its.filter((t) => dateOf(t)! > addDays(td, 7));
-			const months: Record<string, T[]> = {};
-			later.forEach((t) => (months[dateOf(t)!.slice(0, 7)] ??= []).push(t));
-			Object.keys(months)
-				.sort()
-				.forEach((k) => {
-					const [y, m] = k.split('-').map(Number);
-					const title =
-						(k === td.slice(0, 7) ? 'Rest of ' : '') +
-						MOL[m - 1] +
-						(y !== pd(td).getFullYear() ? ' ' + y : '');
-					const items = months[k].sort(
-						(a, b) => dateOf(a)!.localeCompare(dateOf(b)!) || byOrder(a, b)
-					);
-					s.push(
-						sec({
-							key: 'upm:' + k,
-							scope: 'upm:' + k,
-							dnd: false,
-							title,
-							items,
-							showProject: true,
-							showWhen: true
-						})
-					);
-				});
+			const isLater = (x: Dated) => dateOf(x)! > addDays(td, 7);
+			const monthOf = (x: Dated) => dateOf(x)!.slice(0, 7);
+			const byDate = (a: T | P, b: T | P) => dateOf(a)!.localeCompare(dateOf(b)!) || byOrder(a, b);
+			const later = its.filter(isLater);
+			const laterProjects = projects.filter(isLater);
+			[...new Set([...later, ...laterProjects].map(monthOf))].sort().forEach((k) => {
+				const [y, m] = k.split('-').map(Number);
+				const title =
+					(k === td.slice(0, 7) ? 'Rest of ' : '') +
+					MOL[m - 1] +
+					(y !== pd(td).getFullYear() ? ' ' + y : '');
+				s.push(
+					sec({
+						key: 'upm:' + k,
+						scope: 'upm:' + k,
+						dnd: false,
+						title,
+						items: later.filter((t) => monthOf(t) === k).sort(byDate),
+						projectsList: laterProjects.filter((p) => monthOf(p) === k).sort(byDate),
+						showProject: true,
+						showWhen: true
+					})
+				);
+			});
 			return { sections: s, defaults: { when: addDays(td, 1) }, empty: null };
 		}
 		case 'anytime':
 			return {
 				sections: groupByHome(
-					todos.filter((t) => isAnytime(t, td)),
+					todos.filter((t) => isAnytime(t, td) && !waitsWithProject(t)),
 					'any:',
 					true
 				),
@@ -561,7 +583,16 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 			};
 		case 'someday':
 			return {
-				sections: groupByHome(todos.filter(isSomeday), 'some:', false),
+				sections: [
+					sec({
+						key: 'some-projects',
+						scope: 'some-projects',
+						dnd: false,
+						items: [],
+						projectsList: openProjects.filter(isSomeday)
+					}),
+					...groupByHome(todos.filter(isSomeday), 'some:', false)
+				],
 				defaults: { when: 'someday' },
 				empty: [
 					'No someday ideas',

@@ -49,8 +49,8 @@ import type { Todo } from './types';
 
 export type Pop =
 	/** `ids` are all the to-dos it applies to, when there are several. */
-	| { type: 'when' | 'repeat' | 'move'; id: string; ids?: string[]; rect: DOMRect }
-	| { type: 'deadline'; id?: string; ids?: string[]; project?: string; rect: DOMRect }
+	| { type: 'repeat' | 'move'; id: string; ids?: string[]; rect: DOMRect }
+	| { type: 'when' | 'deadline'; id?: string; ids?: string[]; project?: string; rect: DOMRect }
 	| { type: 'projArea'; project: string; rect: DOMRect }
 	| { type: 'heading'; heading: string; rect: DOMRect }
 	| { type: 'newlist'; rect: DOMRect };

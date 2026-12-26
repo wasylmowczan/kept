@@ -92,15 +92,19 @@ function repeat(o: Obj): Repeat | null {
 	};
 }
 
-export function parseTodo(o: Obj): Todo {
-	const when = o.when;
-	if (when != null && when !== 'someday' && (typeof when !== 'string' || !DATE.test(when)))
+function when(o: Obj): string | null {
+	const v = o.when ?? null;
+	if (v !== null && v !== 'someday' && (typeof v !== 'string' || !DATE.test(v)))
 		fail('when must be YYYY-MM-DD, "someday" or null');
+	return v as string | null;
+}
+
+export function parseTodo(o: Obj): Todo {
 	return {
 		type: o.type === 'note' ? 'note' : 'todo',
 		title: str(o, 'title', 1000),
 		notes: str(o, 'notes', 50_000),
-		when: (when as string | null) ?? null,
+		when: when(o),
 		evening: bool(o, 'evening'),
 		deadline: dateOrNull(o, 'deadline'),
 		projectId: idOrNull(o, 'projectId'),
@@ -125,6 +129,8 @@ export function parseProject(o: Obj): Project {
 		title: str(o, 'title', 1000),
 		notes: str(o, 'notes', 50_000),
 		areaId: idOrNull(o, 'areaId'),
+		when: when(o),
+		evening: bool(o, 'evening'),
 		deadline: dateOrNull(o, 'deadline'),
 		status: status(o),
 		completedAt: numOrNull(o, 'completedAt'),

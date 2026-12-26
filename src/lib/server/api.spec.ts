@@ -173,6 +173,7 @@ describe('saving', () => {
 		['an unknown repeat', 'todos/a', { repeat: { freq: 'hourly', interval: 1 } }, 400],
 		['a repeat interval of zero', 'todos/a', { repeat: { freq: 'daily', interval: 0 } }, 400],
 		['a project id that is not an id', 'todos/a', { projectId: 'no spaces' }, 400],
+		['a project start that is not a date', 'projects/a', { when: 'soon' }, 400],
 		['a bad project deadline', 'projects/a', { deadline: 'soon' }, 400],
 		['an area order that is not a number', 'areas/a', { order: 'first' }, 400],
 		['a heading without a project', 'headings/a', { title: 'x' }, 400],
@@ -305,6 +306,17 @@ describe('sync', () => {
 		at(iso);
 		return app.signIn('ann@example.com');
 	};
+
+	it('keeps when a project starts', async () => {
+		const me = await signInAt('2026-12-01T10:00:00Z');
+		for (const when of [
+			{ when: '2026-12-24', evening: true },
+			{ when: 'someday', evening: false }
+		]) {
+			await me.put('projects/p', { ...PROJECT_DEFAULTS, title: 'Trip', ...when });
+			expect((await me.sync()).projects[0]).toMatchObject(when);
+		}
+	});
 
 	it('returns only what changed since the cursor, deletions included', async () => {
 		const me = await signInAt('2026-12-01T10:00:00Z');

@@ -21,6 +21,7 @@ import {
 	placeArea,
 	placeHeading,
 	placeProject,
+	projectWhen,
 	reopen,
 	whenFields,
 	type Data,
@@ -703,6 +704,27 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 			return ['Moved', `to ${data.areas[ref].title || 'New Area'}`];
 	}
 	return null;
+}
+
+/** The sidebar lists a project can be dropped on, and what that schedules. */
+const PROJECT_LISTS: Record<string, () => [WhenChoice, string]> = {
+	today: () => [{ date: today() }, 'Scheduled for Today'],
+	upcoming: () => [{ date: addDays(today(), 1) }, 'Scheduled for Tomorrow'],
+	anytime: () => [null, 'Moved to Anytime'],
+	someday: () => [{ someday: true }, 'Moved to Someday']
+};
+export const takesProject = (target: string) => Object.hasOwn(PROJECT_LISTS, target);
+
+export function setProjectWhen(pid: string, p: WhenChoice) {
+	patch('projects', pid, projectWhen(p));
+}
+
+/** Schedules a project by dropping it on a list. */
+export function dropProjectOn(pid: string, target: string) {
+	if (!data.projects[pid] || !takesProject(target)) return;
+	const [choice, said] = PROJECT_LISTS[target]();
+	setProjectWhen(pid, choice);
+	toast(said);
 }
 
 /** Put a project at position `at` of an area, or outside any area. */

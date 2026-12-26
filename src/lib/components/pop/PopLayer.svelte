@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { hold, vanish } from '../../motion';
-	import { data, patch } from '../../store.svelte';
+	import { data, patch, setProjectWhen, setWhen } from '../../store.svelte';
 	import { ui, type Pop } from '../../ui.svelte';
 	import DeadlinePop from './DeadlinePop.svelte';
 	import HeadingPop from './HeadingPop.svelte';
@@ -72,7 +72,21 @@
 		role="dialog"
 	>
 		{#if pop.type === 'when' && t}
-			<WhenPop {t} {ids} {close} />
+			{@const all = ids.flatMap((id) => data.todos[id] ?? [])}
+			<WhenPop
+				value={all.every((x) => x.when === t.when && x.evening === t.evening) ? t : null}
+				removable={all.some((x) => x.when)}
+				keys
+				onSet={(p) => ids.forEach((id) => setWhen(id, p))}
+				{close}
+			/>
+		{:else if pop.type === 'when' && projectId && data.projects[projectId]}
+			<WhenPop
+				value={data.projects[projectId]}
+				removable={!!data.projects[projectId].when}
+				onSet={(p) => setProjectWhen(projectId, p)}
+				{close}
+			/>
 		{:else if pop.type === 'deadline' && t}
 			<DeadlinePop
 				value={ids.every((id) => data.todos[id]?.deadline === t.deadline) ? t.deadline : null}

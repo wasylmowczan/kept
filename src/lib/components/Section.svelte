@@ -13,11 +13,13 @@
 	const items = $derived(
 		ui.tagFilter ? s.items.filter((t) => t.tags.includes(ui.tagFilter!)) : s.items
 	);
+	/** Projects have no tags, so choosing one hides them. An area's page always lists its projects. */
+	const projects = $derived(ui.tagFilter && ui.view.type !== 'area' ? [] : (s.projectsList ?? []));
 	const show = $derived(
 		items.length > 0 ||
 			// With a tag chosen, headings without a match only get in the way.
 			(s.keepEmpty && !(s.heading && ui.tagFilter)) ||
-			!!s.projectsList?.length ||
+			projects.length > 0 ||
 			!!s.loggedProjects?.length ||
 			s.section === 'today'
 	);
@@ -46,12 +48,12 @@
 				</div>
 			{/if}
 		{/if}
-		{#if s.projectsList?.length}
+		{#if projects.length}
 			<div class="proj-list">
-				{#each s.projectsList as p (p.id)}<ProjectRow {p} />{/each}
+				{#each projects as p (p.id)}<ProjectRow {p} {s} />{/each}
 			</div>
 		{/if}
-		{#each s.loggedProjects ?? [] as p (p.id)}<ProjectRow {p} logged />{/each}
+		{#each s.loggedProjects ?? [] as p (p.id)}<ProjectRow {p} {s} logged />{/each}
 		<div
 			class="list"
 			data-key={s.key}

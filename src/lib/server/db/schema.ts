@@ -57,6 +57,8 @@ export const projects = sqliteTable(
 		title: text('title').notNull().default(''),
 		notes: text('notes').notNull().default(''),
 		areaId: text('area_id'),
+		whenDate: text('when_date'),
+		evening: integer('evening', { mode: 'boolean' }).notNull().default(false),
 		deadline: text('deadline'),
 		status: text('status', { enum: ['open', 'done', 'canceled'] })
 			.notNull()
