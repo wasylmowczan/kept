@@ -5,9 +5,10 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { addDays, isDate, today, fmtShort } from './dates';
 import { fieldsToRestore, isUndoable, same, undoneMessage, type Change } from './history';
-import { isNote, isOpen, nextCopy, placeArea, placeProject, type Data } from './model';
+import { isEmptyTodo, isNote, isOpen, nextCopy, placeArea, placeProject, type Data } from './model';
 import { authClient } from './auth-client';
 import { toast } from './toast.svelte';
+import { docOf, type TrashEntry } from './trash';
 import {
 	DEFAULTS,
 	KINDS,
@@ -24,7 +25,9 @@ export const status = $state({
 	syncing: false,
 	saving: false,
 	offline: false,
-	signedOut: false
+	signedOut: false,
+	/** Who is signed in, once a sync has confirmed it. */
+	user: null as string | null
 });
 export const recentlyDone = new SvelteSet<string>();
 export const pinned = new SvelteMap<string, string>();
@@ -54,7 +57,14 @@ let owner: string | null = null;
 /** Queued writes are only sent once a sync has confirmed they belong to the signed-in user. */
 let verified = false;
 
-type Op = { kind: Kind; id: string; doc: DocMap[Kind] | null };
+type Op = {
+	kind: Kind;
+	id: string;
+	/** Null deletes it. */
+	doc: DocMap[Kind] | null;
+	/** For a deletion: the last version, if that was not saved yet. It is saved first, for the Trash. */
+	last?: DocMap[Kind];
+};
 const pending = new Map<string, Op>();
 /** Writes sent to the Worker that have not been answered yet. */
 const inflight = new Map<string, Op>();
@@ -210,7 +220,13 @@ function revertOne(c: Change): boolean {
 	const fields = after ? fieldsToRestore(c, now) : before;
 	if (!Object.keys(fields).length) return false;
 	const doc = { ...now, ...fields } as DocMap[Kind];
-	// The project or area it was in may be gone.
+	pinned.delete(id);
+	put(kind, id, withHome(doc));
+	return true;
+}
+
+/** Takes something that comes back out of a project or area that is gone. A to-do goes to the Inbox. */
+function withHome<D extends DocMap[Kind]>(doc: D): D {
 	if ('projectId' in doc) {
 		const lost =
 			(doc.projectId && !data.projects[doc.projectId]) || (doc.areaId && !data.areas[doc.areaId]);
@@ -218,9 +234,14 @@ function revertOne(c: Change): boolean {
 		if (doc.areaId && !data.areas[doc.areaId]) doc.areaId = null;
 		if (lost && !doc.projectId && !doc.areaId) doc.inbox = !isNote(doc);
 	} else if ('areaId' in doc && doc.areaId && !data.areas[doc.areaId]) doc.areaId = null;
-	pinned.delete(id);
-	put(kind, id, doc);
-	return true;
+	return doc;
+}
+
+/** Brings something back from the Trash, a project together with what was deleted with it. */
+export function restore({ kind, id, row, inside }: TrashEntry) {
+	if (!data[kind][id]) put(kind, id, withHome(norm(kind, docOf(row))));
+	for (const t of inside)
+		if (!data.todos[t.id]) put('todos', t.id, withHome(norm('todos', docOf(t))));
 }
 
 /** Takes back the last action that can still be undone, and says what it was. */
@@ -241,7 +262,10 @@ export function undoLast() {
 function enqueue(kind: Kind, id: string, doc: DocMap[Kind] | null, delay: number) {
 	const key = keyOf(kind, id);
 	touched.add(key);
-	pending.set(key, { kind, id, doc: doc ? ($state.snapshot(doc) as DocMap[Kind]) : null });
+	const op: Op = { kind, id, doc: doc ? ($state.snapshot(doc) as DocMap[Kind]) : null };
+	const unsent = pending.get(key);
+	if (!doc && unsent) keepLast(op, unsent.doc ?? unsent.last);
+	pending.set(key, op);
 	clearTimeout(timers.get(key));
 	timers.delete(key);
 	if (delay) {
@@ -256,6 +280,11 @@ function enqueue(kind: Kind, id: string, doc: DocMap[Kind] | null, delay: number
 	savePending();
 	saveCache();
 	if (!delay) void flush(key);
+}
+
+/** Lets a deletion save the last version first, unless there is nothing in it. */
+function keepLast(op: Op, doc: DocMap[Kind] | undefined) {
+	if (doc && !(op.kind === 'todos' && isEmptyTodo(doc as Todo))) op.last = doc;
 }
 
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -281,11 +310,15 @@ async function flush(key: string) {
 	inflight.set(key, op);
 	savePending();
 	try {
-		const res = await fetch(`/api/${op.kind}/${encodeURIComponent(op.id)}`, {
-			method: op.doc ? 'PUT' : 'DELETE',
-			headers: op.doc ? { 'content-type': 'application/json' } : undefined,
-			body: op.doc ? JSON.stringify(op.doc) : undefined
-		});
+		const send = (doc: DocMap[Kind] | null) =>
+			fetch(`/api/${op.kind}/${encodeURIComponent(op.id)}`, {
+				method: doc ? 'PUT' : 'DELETE',
+				headers: doc ? { 'content-type': 'application/json' } : undefined,
+				body: doc ? JSON.stringify(doc) : undefined
+			});
+		let res = await send(op.doc ?? op.last ?? null);
+		// A refused last version must not stop the deletion.
+		if (!op.doc && op.last && res.status !== 401 && res.status < 500) res = await send(null);
 		if (res.status === 401) {
 			sessionEnded();
 			throw new Error('signed out');
@@ -301,7 +334,11 @@ async function flush(key: string) {
 	} catch {
 		// Keep the write unless a newer one for the same document replaced it, and try again later.
 		// If it is no longer in flight, the account changed meanwhile and it must not be sent.
-		if (!pending.has(key) && inflight.get(key) === op) pending.set(key, op);
+		if (inflight.get(key) === op) {
+			const newer = pending.get(key);
+			if (!newer) pending.set(key, op);
+			else if (!newer.doc && !newer.last) keepLast(newer, op.doc ?? op.last);
+		}
 		status.offline = !status.signedOut;
 		scheduleRetry();
 	} finally {
@@ -347,11 +384,11 @@ export async function syncNow() {
 		if (owner && body.userId !== owner) {
 			// Another account signed in on this browser: drop the previous account's copy and start over.
 			resetLocal();
-			owner = body.userId;
+			owner = status.user = body.userId;
 			status.syncing = false;
 			return syncNow();
 		}
-		owner = body.userId;
+		owner = status.user = body.userId;
 		for (const kind of KINDS) {
 			const rows = body[kind];
 			const seen = new Set<string>();
@@ -576,6 +613,7 @@ function convert(id: string, type: ItemType) {
 
 /** Move items to a sidebar list. `target` is "inbox", "today", "project:<id>", "area:<id>"… */
 export function dropOn(ids: string[], target: string) {
+	if (target === 'trash') return deleteTodos(ids);
 	/** How many items got which message. */
 	const said = new Map<string, { n: number; verb: string; rest: string }>();
 	let stayed = false;

@@ -1,16 +1,16 @@
 import { drizzle } from 'drizzle-orm/d1';
-import { and, eq, gt, lt } from 'drizzle-orm';
+import { and, eq, gt, lt, lte, ne, or } from 'drizzle-orm';
 import * as appSchema from './schema';
 import * as authSchema from './auth-schema';
 
 const schema = { ...appSchema, ...authSchema };
 import { areas, projects, todos } from './schema';
-import type { Area, Kind, Project, SyncResponse, SyncRow, Todo } from '../../types';
+import type { Area, Kind, Project, SyncResponse, SyncRow, Todo, TrashResponse } from '../../types';
 
 export const getDb = (d1: D1Database) => drizzle(d1, { schema });
 export type Db = ReturnType<typeof getDb>;
 
-/** Deleted rows are kept this long so other devices learn about the deletion. */
+/** Deleted rows are kept this long, for the Trash and so other devices learn about the deletion. */
 export const TOMBSTONE_TTL = 30 * 24 * 60 * 60 * 1000;
 /** The cursor trails the clock a little so writes racing a sync are never skipped. */
 const CURSOR_SLACK = 5_000;
@@ -172,6 +172,47 @@ export async function softDelete(db: Db, userId: string, kind: Kind, id: string)
 		.set({ deleted: true, updatedAt })
 		.where(and(eq(t.userId, userId), eq(t.id, id)));
 	return updatedAt;
+}
+
+/** What was deleted and can still be restored. Blank rows were emptied, or never had anything in them. */
+export async function trash(db: Db, userId: string): Promise<TrashResponse> {
+	const since = Date.now() - TOMBSTONE_TTL;
+	const gone = <T extends typeof todos | typeof projects | typeof areas>(t: T) =>
+		and(eq(t.userId, userId), eq(t.deleted, true), gt(t.updatedAt, since));
+	const [t, p, a] = await db.batch([
+		db
+			.select()
+			.from(todos)
+			.where(
+				and(
+					gone(todos),
+					or(ne(todos.title, ''), ne(todos.notes, ''), ne(todos.tags, []), ne(todos.checklist, []))
+				)
+			),
+		db
+			.select()
+			.from(projects)
+			.where(and(gone(projects), or(ne(projects.title, ''), ne(projects.notes, '')))),
+		db
+			.select()
+			.from(areas)
+			.where(and(gone(areas), ne(areas.title, '')))
+	]);
+	return { userId, todos: t.map(todoOut), projects: p.map(projectOut), areas: a.map(areaOut) };
+}
+
+/**
+ * Erases the contents of what was deleted up to `upTo`. The blank rows stay until they are purged,
+ * so devices that were offline still learn that these items are gone.
+ */
+export async function emptyTrash(db: Db, userId: string, upTo: number) {
+	const gone = <T extends typeof todos | typeof projects | typeof areas>(t: T) =>
+		and(eq(t.userId, userId), eq(t.deleted, true), lte(t.updatedAt, upTo));
+	await db.batch([
+		db.update(todos).set({ title: '', notes: '', tags: [], checklist: [] }).where(gone(todos)),
+		db.update(projects).set({ title: '', notes: '' }).where(gone(projects)),
+		db.update(areas).set({ title: '' }).where(gone(areas))
+	]);
 }
 
 /** Permanently removes tombstones older than TOMBSTONE_TTL for one user. */

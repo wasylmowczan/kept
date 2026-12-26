@@ -31,6 +31,7 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 - **Notes** for things to keep rather than do.
 - **To-dos** with notes, checklists, tags, deadlines and repeats.
 - **Plain-language dates:** type `next fri`, `in 3 days` or `24 dec`.
+- **Trash:** deleted items can be restored for 30 days.
 - **Undo:** `⌘Z` takes back the last changes: deleting, completing, moving, rescheduling, tagging and more.
 - **Fast to use:** drag and drop, swipes, multi-select, Quick Find and [keyboard shortcuts](#keyboard-shortcuts).
 - **Keeps working when the connection drops:** changes in an open tab are saved in the browser and sent when you're back online. Opening the app still needs a connection.
@@ -155,7 +156,7 @@ refresh on focus / every 30 s     ◀─GET /api/sync?since=<cursor>──  rows
 ```
 
 - **Local first.** Every change updates the UI immediately, then is queued and sent to the Worker one document at a time. Typing is debounced. Unsent writes survive a reload and are retried when the connection returns.
-- **Incremental sync.** `GET /api/sync?since=` returns only rows changed since the last cursor, including deletions (soft-deleted rows). Tombstones older than 30 days are purged; a device that has been away longer simply does a full sync.
+- **Incremental sync.** `GET /api/sync?since=` returns only rows changed since the last cursor, including deletions (soft-deleted rows). They keep their content for the Trash until it is emptied. Tombstones older than 30 days are purged; a device that has been away longer simply does a full sync.
 - **Conflicts.** Last write wins per document. That's fine for one person on a few devices.
 - **Per user.** Every row carries the Better Auth `user_id`, and every query filters on it.
 
@@ -172,10 +173,12 @@ src/
     +page.svelte           App shell
     login/+page.svelte     Sign-in page (Google, passkey)
     api/sync/+server.ts    GET incremental sync
+    api/trash/+server.ts   GET what was deleted, DELETE to empty the Trash
     api/[kind]/[id]/…      PUT upsert, DELETE soft delete (kind = todos | projects | areas; notes are todos with type 'note')
   lib/
     types.ts               Shared document types
     dates.ts               Date helpers + natural-language parser ("next fri", "24.12", "in 3 days")
+    trash.ts               Pure rules for the Trash: what is listed and what comes back together
     history.ts             Pure rules for undo: what an action changed and what to put back
     model.ts               Pure rules: which list a to-do belongs to, grouping, repeats
     store.svelte.ts        Reactive data, write queue, sync engine, actions
