@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import { focusOnMount } from '../focus';
 	import { fmtShort, isDate } from '../dates';
-	import { isNote, isSomeday, repeatLabel, scheduled, type T } from '../model';
+	import { isNote, isSomeday, reminderOf, repeatLabel, scheduled, type T } from '../model';
 	import { completeTodo, deleteTodo, patch, setType, setWhen, uid } from '../store.svelte';
 	import { ui } from '../ui.svelte';
 	import Check from './Check.svelte';
@@ -88,7 +88,9 @@
 						<button class="chip-btn" onclick={(e) => openPop('when', e)}>
 							<span class:star={whenIc === 'star'} class:moon={whenIc === 'moon'} class="ic-wrap"
 								><Icon n={whenIc as 'cal'} cls="sm" /></span
-							>{whenTxt}
+							>{whenTxt}{#if reminderOf(t)}<span class="remind"
+									><Icon n="bell" cls="sm" />{reminderOf(t)}</span
+								>{/if}
 						</button>
 						<button class="x" aria-label="Clear date" onclick={() => setWhen(t.id, null)}
 							><Icon n="x" cls="sm" /></button
@@ -211,6 +213,11 @@
 	.chip-btn {
 		display: inline-flex;
 		gap: 5px;
+		align-items: center;
+	}
+	.remind {
+		display: inline-flex;
+		gap: 3px;
 		align-items: center;
 	}
 	.ic-wrap {

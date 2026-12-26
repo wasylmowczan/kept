@@ -9,6 +9,7 @@
 		isOpen,
 		isSomeday,
 		isToday,
+		reminderOf,
 		repeatLabel,
 		scheduled,
 		type Section,
@@ -96,6 +97,9 @@
 			<span class="row-title" class:ph={!t.title}
 				>{t.title || (note ? 'New Note' : 'New To-Do')}</span
 			>
+			{#if open && reminderOf(t)}<span class="meta-ic remind" title="Reminder"
+					><Icon n="bell" cls="sm" />{reminderOf(t)}</span
+				>{/if}
 			{#if t.repeat}<span class="meta-ic" title={repeatLabel(t.repeat)}
 					><Icon n="repeat" cls="sm" /></span
 				>{/if}
@@ -125,7 +129,8 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.cl-count {
+	.cl-count,
+	.remind {
 		font-size: 12px;
 		gap: 3px;
 		align-items: center;

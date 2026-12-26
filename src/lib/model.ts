@@ -54,6 +54,8 @@ export const isToday = (t: Dated, td: string) =>
 	(scheduled(t) && t.when! <= td) ||
 	(isDate(t.deadline) && t.deadline <= td && t.when !== 'someday');
 export const isEvening = (t: Dated, td: string) => t.evening && t.when === td;
+/** The time of its reminder. Only counts together with a date. */
+export const reminderOf = (t: Todo) => (scheduled(t) && !isNote(t) ? t.reminder : null);
 export const isSomeday = (t: Pick<Dated, 'when'>) => t.when === 'someday';
 export const isFuture = (t: Dated, td: string) => scheduled(t) && t.when! > td;
 export const isAnytime = (t: Todo, td: string) => !isInbox(t) && !isSomeday(t) && !isFuture(t, td);
@@ -254,13 +256,20 @@ export function nextCopy(t: Todo, td: string, now: number): Todo {
 // -------------------------------------------------------------- changes
 // Shared by the app and the MCP server, so both change a to-do in the same way.
 
-export type WhenChoice = { date: string; evening?: boolean } | { someday: true } | null;
+/** Without a `reminder`, the one it has stays and moves along to the new date. Null removes it. */
+export type WhenChoice =
+	{ date: string; evening?: boolean; reminder?: string | null } | { someday: true } | null;
 
 /** The fields that schedule a to-do, or take its date away. */
 export function whenFields(p: WhenChoice): Partial<Todo> {
-	if (!p) return { when: null, evening: false };
-	if ('someday' in p) return { when: 'someday', evening: false, inbox: false };
-	return { when: p.date, evening: !!p.evening, inbox: false };
+	if (!p) return { when: null, evening: false, reminder: null };
+	if ('someday' in p) return { when: 'someday', evening: false, reminder: null, inbox: false };
+	return {
+		when: p.date,
+		evening: !!p.evening,
+		inbox: false,
+		...(p.reminder === undefined ? {} : { reminder: p.reminder })
+	};
 }
 
 /** The fields that schedule a project. */
@@ -276,7 +285,7 @@ export function homeFields(
 ) {
 	const none = { projectId: null, areaId: null, headingId: null, inbox: false };
 	if (home) return { ...none, ...home, ...(isNote(t) ? { headingId: null } : {}) };
-	return isNote(t) ? none : { ...none, inbox: true, when: null, evening: false };
+	return isNote(t) ? none : { ...none, inbox: true, when: null, evening: false, reminder: null };
 }
 
 /** Completing or canceling an open to-do. `copy` is the next one if it repeats, to save as `copyId`. */

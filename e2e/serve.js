@@ -25,10 +25,17 @@ run('d1', 'execute', 'kept', '--local', '--file', sql);
 
 const dev = spawn(
 	process.execPath,
-	[wrangler, 'dev', '--port', String(PORT), '--inspector-port', '0', '--env-file', env].concat(
-		local,
-		['--log-level', 'warn', '--show-interactive-dev-session=false']
-	),
+	[
+		wrangler,
+		'dev',
+		'src/worker.ts',
+		'--port',
+		String(PORT),
+		'--inspector-port',
+		'0',
+		'--env-file',
+		env
+	].concat(local, ['--log-level', 'warn', '--show-interactive-dev-session=false']),
 	{ stdio: 'inherit' }
 );
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => dev.kill('SIGTERM'));

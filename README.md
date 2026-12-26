@@ -34,6 +34,7 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 - **To-dos** with notes, checklists, tags, deadlines and repeats.
 - **Markdown in notes:** headings, bold, lists, tasks, code and more are styled as you leave the field, and links can be clicked.
 - **Plain-language dates:** type `next fri`, `in 3 days` or `24 dec`.
+- **Reminders:** add a time, like `fri 8pm`, and get a [notification](#reminders), also when Kept is not open in a tab.
 - **Trash:** deleted items can be restored for 30 days.
 - **Undo:** `⌘Z` takes back the last changes: deleting, completing, moving, rescheduling, tagging and more.
 - **Fast to use:** drag and drop, swipes, multi-select, Quick Find and [keyboard shortcuts](#keyboard-shortcuts).
@@ -140,6 +141,17 @@ Open the `workers.dev` URL, choose **Continue with Google**, then open the accou
 
 The Worker secrets (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`) stay in Cloudflare and are not needed in GitHub.
 
+## Reminders
+
+Give a to-do a time as well as a date: type `fri 8pm` or `tomorrow 17:30` under **When**, or use the **Reminder** field there. Then open the account menu (top right) and choose **Turn on notifications**, in every browser that should notify you.
+
+- **With no tab open**, reminders still arrive as long as the browser is running. If it isn't, they arrive when it starts, up to a day later.
+- **iPhone and iPad** only allow notifications from websites that were added to the Home Screen, so they don't work in a normal Safari tab.
+- **The time** follows the time zone of the browser you last opened Kept in.
+- **Privacy:** the title of the to-do goes through the push service of your browser's maker (Google, Apple, Mozilla or Microsoft), encrypted so that only your browser can read it.
+
+There is nothing to set up. Kept makes the keys it needs when the first browser turns on notifications, and stores them in your database.
+
 ## Connect an assistant
 
 Kept has a built-in [MCP](https://modelcontextprotocol.io/) server, so Claude and other assistants can work with your to-dos: "what's on today?", "add milk to my inbox", "move the report to Friday". It is part of the Worker you deployed; there is nothing to install.
@@ -153,7 +165,7 @@ Kept has a built-in [MCP](https://modelcontextprotocol.io/) server, so Claude an
 
 To disconnect an assistant, open the account menu again. That takes effect immediately.
 
-- **What it can do:** list, search, add, change, complete, cancel, reopen and delete to-dos and notes, and add projects. Deleted items go to the Trash. It can't empty the Trash, delete projects or see your account.
+- **What it can do:** list, search, add, change, complete, cancel, reopen and delete to-dos and notes, set reminders, and add projects. Deleted items go to the Trash. It can't empty the Trash, delete projects or see your account.
 - **What it can see:** everything in your Kept, but nobody else's. What it reads is handled by the assistant's provider under their terms.
 - **When changes appear:** in an open Kept within about 30 seconds, or when you return to the tab. If you edit an item in an open tab before that, your version replaces the assistant's.
 - **"Today"** follows the time zone of the browser you last opened Kept in.
@@ -183,6 +195,8 @@ refresh on focus / every 30 s     ◀─GET /api/sync?since=<cursor>──  rows
 - **Conflicts.** Last write wins per document. That's fine for one person on a few devices.
 - **Per user.** Every row carries the Better Auth `user_id`, and every query filters on it.
 
+- **Reminders.** A Cron Trigger runs `src/worker.ts` every minute. It finds the to-dos whose time has come where their owner is, and sends them with Web Push. A small service worker shows them; it does nothing else, so Kept itself is not stored for offline use.
+
 ### Want instant cross-device updates?
 
 The app re-syncs when a tab gains focus and every 30 seconds. For push updates, add a Durable Object per user that holds WebSocket connections and broadcasts a "changed" ping after each write; clients then call `syncNow()`. No other code needs to change.
@@ -191,6 +205,7 @@ The app re-syncs when a tab gains focus and every 30 seconds. For push updates, 
 
 ```
 src/
+  worker.ts                What Cloudflare runs: the built app, plus the job that sends reminders
   hooks.server.ts          Better Auth handler + session check (redirect to /login, 401 for the API)
   routes/
     +page.svelte           App shell
@@ -199,6 +214,7 @@ src/
     api/sync/+server.ts    GET incremental sync
     api/trash/+server.ts   GET what was deleted, DELETE to empty the Trash
     api/settings/…         PUT the time zone
+    api/notifications/…    GET the push key, PUT and DELETE this browser's subscription
     api/connections/…      GET the connected assistants, DELETE to disconnect one
     api/[kind]/[id]/…      PUT upsert, DELETE soft delete (kind = todos | projects | areas | headings; notes are todos with type 'note')
   lib/
@@ -212,6 +228,7 @@ src/
     drag.ts                Drag to-dos, headings, projects, areas, checklist items and the + button
     swipe.ts               Trackpad and touch swipes: When, Move, hide or show the sidebar
     motion.ts              Animates layout changes from the old positions to the new ones
+    notifications.svelte.ts  Turns reminders on and off in this browser
     auth-client.ts         Better Auth browser client
     components/            Svelte components (rows, card, sidebar, popovers, modals, account)
     server/
@@ -219,10 +236,13 @@ src/
       auth-options.ts      Options shared with the schema generator (Google, passkey, sessions, assistants)
       mcp.ts               The MCP server at /mcp: its tools and who may use them
       connections.ts       The assistants a person has connected
+      reminders.ts         Finds and sends the reminders that are due
+      web-push.ts          Encrypts and signs a message for a browser's push service
       validate.ts          Request body validation
       db/schema.ts         Drizzle schema (to-dos, projects, areas, headings)
       db/auth-schema.ts    Drizzle schema for Better Auth (generated)
       db/index.ts          Queries
+static/notifications.js    Service worker that shows reminders
 e2e/                       Browser tests (Playwright)
 scripts/deploy-config.js   Fills your own settings into the deploy config
 drizzle/                   SQL migrations (generated by drizzle-kit, applied by wrangler)
@@ -248,6 +268,7 @@ drizzle/                   SQL migrations (generated by drizzle-kit, applied by 
 - **Rules** (`dates.spec.ts`, `model.spec.ts`): the date parser, which list a to-do belongs to, ordering and repeats.
 - **API, sync and sign-up** (`src/lib/server/*.spec.ts`): the real request handler and routes against an empty in-memory D1 database with every migration applied. Google is faked, so sign-in runs the real callback.
 - **Assistants** (`mcp.spec.ts`): the official MCP client signs in and uses every tool.
+- **Reminders** (`reminders.spec.ts`, `web-push.spec.ts`): when they are due, retries, and the encryption against the example in the standard. The push service is faked.
 - **Browser data** (`store.svelte.spec.ts`, `undo.svelte.spec.ts`): the write queue, retries, reloads, switching accounts and undo, in jsdom with a stand-in server. Files that use Svelte runes or browser APIs end in `.svelte.spec.ts`.
 
 ### Browser tests

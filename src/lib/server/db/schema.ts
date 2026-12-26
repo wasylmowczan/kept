@@ -17,6 +17,7 @@ export const todos = sqliteTable(
 		notes: text('notes').notNull().default(''),
 		whenDate: text('when_date'),
 		evening: integer('evening', { mode: 'boolean' }).notNull().default(false),
+		reminder: text('reminder'),
 		deadline: text('deadline'),
 		projectId: text('project_id'),
 		areaId: text('area_id'),
@@ -45,7 +46,11 @@ export const todos = sqliteTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.userId, t.id] }),
-		index('todos_user_updated').on(t.userId, t.updatedAt)
+		index('todos_user_updated').on(t.userId, t.updatedAt),
+		// Read every minute, so it only has the few rows with a reminder.
+		index('todos_reminders')
+			.on(t.whenDate)
+			.where(sql`${t.reminder} is not null`)
 	]
 );
 
@@ -117,6 +122,33 @@ export const headings = sqliteTable(
 /** What the server needs to know about a person. */
 export const settings = sqliteTable('settings', {
 	userId: text('user_id').primaryKey(),
-	/** IANA name, like Europe/Warsaw. Tells assistants when "today" is. */
+	/** IANA name, like Europe/Warsaw. Tells assistants when "today" is, and when reminders are due. */
 	timeZone: text('time_zone').notNull()
+});
+
+/** The browsers that show reminders. */
+export const pushSubscriptions = sqliteTable(
+	'push_subscriptions',
+	{
+		/** Where the browser's push service takes messages for it. Anyone who knows it can send some. */
+		endpoint: text('endpoint').primaryKey(),
+		userId: text('user_id').notNull(),
+		/** The browser's public key and secret, to encrypt messages with. */
+		p256dh: text('p256dh').notNull(),
+		auth: text('auth').notNull(),
+		/** The address Kept was open at. Tells the push service who is sending. */
+		origin: text('origin').notNull(),
+		createdAt: integer('created_at').notNull()
+	},
+	(t) => [index('push_subscriptions_user').on(t.userId)]
+);
+
+/** One row, made when the first browser turns on notifications. */
+export const pushState = sqliteTable('push_state', {
+	id: integer('id').primaryKey(),
+	/** Kept's own key pair. Browsers only accept messages signed with it, so it must never change. */
+	publicKey: text('public_key').notNull(),
+	privateKey: text('private_key', { mode: 'json' }).$type<JsonWebKey>().notNull(),
+	/** Reminders up to this moment have been sent. */
+	sentUpTo: integer('sent_up_to').notNull()
 });

@@ -4,8 +4,9 @@
 	import { allTags, byOrder, headingsIn, isArchived, list, projectsIn } from '#lib/model.ts';
 	import { startAdd } from '#lib/drag.ts';
 	import { capture, play } from '#lib/motion.ts';
+	import { checkNotifications } from '#lib/notifications.svelte.ts';
 	import { listenForSwipes } from '#lib/swipe.ts';
-	import { data, pinned, startSync, status } from '#lib/store.svelte.ts';
+	import { data, pinned, startSync, status, syncNow } from '#lib/store.svelte.ts';
 	import { reportTimeZone } from '#lib/time-zone.ts';
 	import { ui } from '#lib/ui.svelte.ts';
 	import AccountModal from '#lib/components/AccountModal.svelte';
@@ -23,6 +24,8 @@
 	onMount(() => {
 		startSync();
 		void reportTimeZone();
+		void checkNotifications();
+		const stopReminders = listenForReminders();
 		const tickDay = setInterval(() => {
 			const td = today();
 			if (td !== ui.td) ui.td = td;
@@ -31,7 +34,32 @@
 		return () => {
 			clearInterval(tickDay);
 			stopSwipes();
+			stopReminders();
 		};
+	});
+
+	/** The to-do of a reminder that was clicked, until it is here to be opened. */
+	let wanted = $state<string | null>(null);
+	function listenForReminders() {
+		const url = new URL(location.href);
+		wanted = url.searchParams.get('todo');
+		if (wanted) history.replaceState(history.state, '', '/');
+		const f = (e: MessageEvent) => {
+			if (typeof e.data?.openTodo !== 'string') return;
+			wanted = e.data.openTodo;
+			void syncNow();
+		};
+		navigator.serviceWorker?.addEventListener('message', f);
+		return () => navigator.serviceWorker?.removeEventListener('message', f);
+	}
+	$effect(() => {
+		const id = wanted;
+		if (!id || !status.loaded || !data.todos[id]) return;
+		untrack(() => {
+			wanted = null;
+			ui.modal = null;
+			void ui.reveal(id);
+		});
 	});
 
 	// Keep the open/selected to-do in place until the view changes.

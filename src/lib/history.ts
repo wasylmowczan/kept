@@ -15,7 +15,7 @@ export interface Change {
 /** Fields that only make sense together: if one was changed again since, all are left alone. */
 const TOGETHER = [
 	['projectId', 'areaId', 'headingId', 'inbox'],
-	['when', 'evening'],
+	['when', 'evening', 'reminder'],
 	['status', 'completedAt', 'spawnedId']
 ];
 /** Not worth an undo step. */

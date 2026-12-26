@@ -43,6 +43,7 @@ export async function startApp() {
 	const trashRoute = await import('../../routes/api/trash/+server');
 	const syncRoute = await import('../../routes/api/sync/+server');
 	const settingsRoute = await import('../../routes/api/settings/+server');
+	const notificationsRoute = await import('../../routes/api/notifications/+server');
 	const connectionsRoute = await import('../../routes/api/connections/+server');
 
 	/** Sends a request through hooks.server.ts and then to the matching route. */
@@ -57,6 +58,8 @@ export async function startApp() {
 					? trashRoute.DELETE(event as never)
 					: trashRoute.GET(event as never);
 			if (pathname === '/api/settings') return settingsRoute.PUT(event as never);
+			if (pathname === '/api/notifications')
+				return notificationsRoute[req.method as 'GET' | 'PUT' | 'DELETE'](event as never);
 			if (pathname === '/api/connections')
 				return req.method === 'DELETE'
 					? connectionsRoute.DELETE(event as never)

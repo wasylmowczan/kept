@@ -2,6 +2,7 @@
 	import { dim, vanish } from '../motion';
 	import { onMount } from 'svelte';
 	import { authClient, authError } from '../auth-client';
+	import { notifications, turnOff, turnOn } from '../notifications.svelte';
 	import { signOut } from '../store.svelte';
 	import { ui } from '../ui.svelte';
 	import type { Connection } from '../types';
@@ -123,6 +124,32 @@
 				<p class="sub">This browser does not support passkeys.</p>
 			{/if}
 			{#if msg}<p class="msg" role="status">{msg}</p>{/if}
+
+			<h4>Reminders</h4>
+			{#if notifications.state === 'unsupported'}
+				<p class="sub">This browser can’t show reminders from Kept.</p>
+			{:else if notifications.state === 'blocked'}
+				<p class="sub">
+					Notifications from Kept are blocked. Allow them in this browser’s settings for this site,
+					then reload the page.
+				</p>
+			{:else}
+				<p class="sub">
+					{notifications.state === 'on'
+						? 'This browser notifies you when a reminder is due, also when Kept is not open in a tab.'
+						: 'Get a notification in this browser when a reminder is due.'}
+				</p>
+				<button
+					class="btn"
+					class:ghost={notifications.state === 'on'}
+					disabled={notifications.busy}
+					onclick={notifications.state === 'on' ? turnOff : turnOn}
+					><Icon n="bell" cls="sm" />
+					{notifications.state === 'on'
+						? 'Turn off notifications'
+						: 'Turn on notifications'}</button
+				>
+			{/if}
 
 			<h4>Assistants</h4>
 			<p class="sub">

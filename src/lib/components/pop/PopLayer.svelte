@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { clock } from '../../dates';
 	import { hold, vanish } from '../../motion';
+	import { offerNotifications } from '../../notifications.svelte';
 	import { data, patch, setProjectWhen, setWhen } from '../../store.svelte';
+	import { toast } from '../../toast.svelte';
 	import { ui, type Pop } from '../../ui.svelte';
 	import DeadlinePop from './DeadlinePop.svelte';
 	import HeadingPop from './HeadingPop.svelte';
@@ -22,6 +25,11 @@
 	const projectId = $derived('project' in pop && pop.project ? pop.project : null);
 
 	const headingId = $derived('heading' in pop ? pop.heading : null);
+
+	function afterReminder(date: string, time: string) {
+		if (date === ui.td && time <= clock()) toast(`It is already past ${time} today`);
+		else offerNotifications();
+	}
 
 	let el: HTMLDivElement | undefined = $state();
 	let pos = $state<{ left: number; top: number } | 'sheet' | null>(null);
@@ -74,10 +82,15 @@
 		{#if pop.type === 'when' && t}
 			{@const all = ids.flatMap((id) => data.todos[id] ?? [])}
 			<WhenPop
-				value={all.every((x) => x.when === t.when && x.evening === t.evening) ? t : null}
+				value={all.every((x) => x.when === t.when && x.evening === t.evening)
+					? { ...t, reminder: all.every((x) => x.reminder === t.reminder) ? t.reminder : null }
+					: null}
 				removable={all.some((x) => x.when)}
-				keys
-				onSet={(p) => ids.forEach((id) => setWhen(id, p))}
+				todos
+				onSet={(p) => {
+					ids.forEach((id) => setWhen(id, p));
+					if (p && 'date' in p && p.reminder) afterReminder(p.date, p.reminder);
+				}}
 				{close}
 			/>
 		{:else if pop.type === 'when' && projectId && data.projects[projectId]}

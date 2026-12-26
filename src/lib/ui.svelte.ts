@@ -255,7 +255,8 @@ class UI {
 		let order = now;
 		let todayOrder: number | null = null;
 		const d: Partial<Todo> = { ...defaults, ...extra };
-		if (d.type === 'note') Object.assign(d, { when: null, evening: false, inbox: false });
+		if (d.type === 'note')
+			Object.assign(d, { when: null, evening: false, reminder: null, inbox: false });
 		// Insert after the selected row, but only among items of the same type.
 		const sameType = (t: Todo) => (t.type === 'note') === (d.type === 'note');
 		const cur = this.sel ? data.todos[this.sel] : undefined;
