@@ -22,7 +22,7 @@
 		"db:migrate:remote": "npm run deploy:config && wrangler d1 migrations apply kept --remote --config wrangler.deploy.jsonc",
 		"deploy:config": "node --env-file-if-exists=.env scripts/deploy-config.js",
 		"deploy": "npm run deploy:config && npm run build && wrangler d1 migrations apply kept --remote --config wrangler.deploy.jsonc && wrangler deploy --config wrangler.deploy.jsonc",
-		"auth:schema": "auth generate --cwd scripts --config auth-schema.ts --output ../src/lib/server/db/auth-schema.ts --yes && drizzle-kit generate"
+		"auth:schema": "npx --yes auth@1 generate --cwd scripts --config auth-schema.ts --output ../src/lib/server/db/auth-schema.ts --yes && prettier --write src/lib/server/db/auth-schema.ts && drizzle-kit generate"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-cloudflare": "^8.0.0",

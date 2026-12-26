@@ -41,7 +41,9 @@ describe('who can sign up', () => {
 		const stranger = await signIn('stranger@example.com');
 		expect(await users()).toEqual(['friend@example.com', 'other@example.com', 'owner@example.com']);
 		expect((await stranger.call('GET', '/api/sync')).status).toBe(401);
-		expect(stranger.status).toBe(403);
+		// Back to the sign-in page, which explains it.
+		expect(stranger.status).toBe(302);
+		expect(stranger.location).toMatch(/^\/login\?error=invite_only&/);
 	});
 
 	it('does not lock out people who already have an account', async () => {

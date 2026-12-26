@@ -12,7 +12,9 @@
 			error =
 				e === 'access_denied'
 					? 'Google sign-in was cancelled.'
-					: 'Sign-in failed. ' + e.replaceAll('_', ' ');
+					: e === 'invite_only'
+						? 'This Kept is invite-only, and that Google account is not on the list. Ask its owner to add you, or try another account.'
+						: 'Sign-in failed. ' + e.replaceAll('_', ' ');
 		// Offer saved passkeys in the browser's autofill without a click, where supported.
 		if (
 			typeof PublicKeyCredential !== 'undefined' &&
