@@ -9,6 +9,7 @@ import {
 	isAnytime,
 	isInbox,
 	isToday,
+	isWaiting,
 	nextCopy,
 	nextOccurrence,
 	placeAmong,
@@ -16,6 +17,7 @@ import {
 	placeHeading,
 	placeProject,
 	projectsIn,
+	projectWhen,
 	projStats,
 	stepArea,
 	stepProject,
@@ -26,6 +28,7 @@ import {
 	HEADING_DEFAULTS,
 	PROJECT_DEFAULTS,
 	TODO_DEFAULTS,
+	type Project,
 	type Todo
 } from './types';
 
@@ -446,5 +449,87 @@ describe('headings', () => {
 		const data = make();
 		data.projects.p.view = 'board';
 		expect(groups(data)[0]).toEqual(['To Do', ['Hat', 'Socks', 'Loose', 'Lost', 'Stray']]);
+	});
+});
+
+describe('projects with dates', () => {
+	const project = (title: string, o: Partial<Project> = {}) => ({
+		...PROJECT_DEFAULTS,
+		title,
+		...o
+	});
+	const make = (projects: Record<string, Project>, todos: Record<string, Todo> = {}): Data => ({
+		areas: {},
+		headings: {},
+		projects,
+		todos
+	});
+	const shown = (data: Data, type: 'today' | 'upcoming' | 'someday' | 'anytime') =>
+		buildView(data, { type }, td, opts())
+			.sections.filter((s) => s.projectsList?.length)
+			.map((s) => [s.key, s.projectsList!.map((p) => p.title)]);
+	const all = make({
+		plain: project('Plain'),
+		now: project('Now', { when: td, order: 2 }),
+		late: project('Late', { when: '2026-10-01', order: 1 }),
+		eve: project('Eve', { when: td, evening: true }),
+		due: project('Due', { deadline: td, order: 3 }),
+		over: project('Overdue', { deadline: '2026-10-01', order: 4 }),
+		soon: project('Soon', { when: '2026-10-14' }),
+		ends: project('Ends', { deadline: '2026-10-14', order: 1 }),
+		far: project('Far', { when: '2026-11-20' }),
+		near: project('Nearer', { when: '2026-11-02', order: 5 }),
+		some: project('Some', { when: 'someday' }),
+		done: project('Done', { when: td, status: 'done' })
+	});
+
+	it('are in Today once they start or are due, also in the evening', () => {
+		expect(shown(all, 'today')).toEqual([
+			['today', ['Late', 'Now', 'Due', 'Overdue']],
+			['evening', ['Eve']]
+		]);
+	});
+	it('are in Upcoming on the day they start, or else are due', () => {
+		expect(shown(all, 'upcoming')).toEqual([
+			['up:2026-10-14', ['Soon', 'Ends']],
+			['upm:2026-11', ['Nearer', 'Far']]
+		]);
+	});
+	it('are in Someday when parked', () => {
+		expect(shown(all, 'someday')).toEqual([['some-projects', ['Some']]]);
+		expect(shown(all, 'anytime')).toEqual([]);
+	});
+	it('wait until they start, unless they are due', () => {
+		const waiting = Object.keys(all.projects).filter((id) => isWaiting(all.projects[id], td));
+		expect(waiting).toEqual(['soon', 'far', 'near', 'some']);
+		expect(isWaiting(project('', { when: '2026-11-20', deadline: td }), td)).toBe(false);
+	});
+	it.each(['someday', '2026-11-20'])(
+		'hide undated to-dos from Anytime while waiting (%s)',
+		(when) => {
+			const todos = {
+				a: todo({ title: 'Undated', projectId: 'p' }),
+				b: todo({ title: 'Today', projectId: 'p', when: td, order: 1 }),
+				c: todo({ title: 'Deadline', projectId: 'p', deadline: '2026-10-20', order: 2 })
+			};
+			const anytime = (p: Project) =>
+				buildView(make({ p }, todos), { type: 'anytime' }, td, opts()).sections.flatMap((s) =>
+					s.items.map((t) => t.title)
+				);
+			expect(anytime(project('P', { when }))).toEqual(['Today', 'Deadline']);
+			expect(anytime(project('P', { when: td }))).toEqual(['Undated', 'Today', 'Deadline']);
+			const page = buildView(
+				make({ p: project('P', { when }) }, todos),
+				{ type: 'project', id: 'p' },
+				td,
+				opts()
+			);
+			expect(page.sections.flatMap((s) => s.items)).toHaveLength(3);
+		}
+	);
+	it('take the same choices as to-dos', () => {
+		expect(projectWhen({ date: td, evening: true })).toEqual({ when: td, evening: true });
+		expect(projectWhen({ someday: true })).toEqual({ when: 'someday', evening: false });
+		expect(projectWhen(null)).toEqual({ when: null, evening: false });
 	});
 });

@@ -28,6 +28,7 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 
 - **Lists:** Inbox, Today with This Evening, Upcoming, Anytime, Someday and Logbook.
 - **Projects and areas**, with each project shown as a list or as a board with an In Progress column.
+- **Projects with dates:** give a project a start date, or park it in Someday. It waits in Upcoming or Someday, and shows up in Today when it starts or is due.
 - **Headings** to group the to-dos in a project. Drag one to move it with everything under it, or archive it when that part is done.
 - **Notes** for things to keep rather than do.
 - **To-dos** with notes, checklists, tags, deadlines and repeats.

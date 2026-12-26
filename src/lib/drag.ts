@@ -5,7 +5,16 @@
 // add a to-do at an exact spot.
 import { tick } from 'svelte';
 import { capture, itemId, itemsOf, play, reducedMotion, SPRING } from './motion';
-import { data, dropOn, moveArea, moveHeading, moveHeadingTo, moveProject } from './store.svelte';
+import {
+	data,
+	dropOn,
+	dropProjectOn,
+	moveArea,
+	moveHeading,
+	moveHeadingTo,
+	moveProject,
+	takesProject
+} from './store.svelte';
 import { toast } from './toast.svelte';
 import { reorderInto, ui } from './ui.svelte';
 import { activeHeadings, isOpen, projectsIn, type BuiltinView } from './model';
@@ -423,7 +432,10 @@ export function startDrag(e: PointerEvent, id: string, fromRow = false) {
 	});
 }
 
-/** Drag a project in the sidebar: reorder it, or move it into or out of an area. */
+/**
+ * Drag a project in the sidebar: reorder it, move it into or out of an area, or schedule it by dropping
+ * it on Today, Upcoming, Anytime or Someday.
+ */
 export function startProjectDrag(e: PointerEvent, id: string) {
 	if (e.button !== 0 || !e.isPrimary) return;
 	const item = e.currentTarget as HTMLElement;
@@ -431,6 +443,8 @@ export function startProjectDrag(e: PointerEvent, id: string) {
 	if (!list || !data.projects[id]) return;
 	const { clientX: sx, clientY: sy } = e;
 	const into = new Highlight('drop-target');
+	const over = new Highlight('drop-over');
+	let target: HTMLElement | null = null;
 	/** Areas and the other projects, top to bottom. */
 	const entries = () =>
 		[...list.querySelectorAll<HTMLElement>(':scope > .nav-item')].filter((el) => el !== item);
@@ -460,10 +474,12 @@ export function startProjectDrag(e: PointerEvent, id: string) {
 		},
 		move(x, y) {
 			held.at(x, y);
+			target = dropAt(x, y, takesProject);
+			over.set(target);
 			const side = list.getBoundingClientRect();
 			before = home;
 			// Anywhere below the last item counts as the end.
-			if (x < side.right + 40 && y > side.top - REACH) {
+			if (!target && x < side.right + 40 && y > side.top - REACH) {
 				const all = entries();
 				const closed = gap.closed(list);
 				const edge = y - held.dy;
@@ -484,6 +500,8 @@ export function startProjectDrag(e: PointerEvent, id: string) {
 		},
 		end(drop) {
 			into.set(null);
+			over.set(null);
+			const list = drop ? target : null;
 			capture({ skip: 'f:sp:' + id });
 			gap.el.remove();
 			const area = areaAt(before);
@@ -493,10 +511,12 @@ export function startProjectDrag(e: PointerEvent, id: string) {
 				before ? all.indexOf(before) : undefined
 			);
 			item.style.display = '';
-			if (drop && before !== home) moveProject(id, area?.dataset.area ?? null, above.length);
+			if (list) dropProjectOn(id, list.dataset.drop!);
+			else if (drop && before !== home) moveProject(id, area?.dataset.area ?? null, above.length);
 			void tick().then(() => {
 				play(GAP_MS);
-				land(held.el, `[data-project="${CSS.escape(id)}"]`);
+				if (list) flyInto(held.el, list);
+				else land(held.el, `[data-project="${CSS.escape(id)}"]`);
 			});
 		}
 	});
@@ -685,8 +705,8 @@ function dragInList(
 		key: string;
 		/** Limits the sliding to this list. */
 		within?: HTMLElement;
-		/** Gets the new position among the other items. */
-		onMove: (at: number) => void;
+		/** Gets the new position among the other items. Without it, the item can only go elsewhere. */
+		onMove?: (at: number) => void;
 		/** Sidebar lists that take the item, and what dropping it there does. */
 		accepts?: (target: string) => boolean;
 		onInto?: (target: string) => void;
@@ -722,6 +742,7 @@ function dragInList(
 			const r = list.getBoundingClientRect();
 			before = home;
 			if (
+				o.onMove &&
 				!target &&
 				x > r.left - 60 &&
 				x < r.right + 60 &&
@@ -744,7 +765,7 @@ function dragInList(
 			item.style.display = '';
 			const into = drop ? target : null;
 			if (into) o.onInto?.(into.dataset.drop!);
-			else if (drop && before !== home) o.onMove(before ? rest.indexOf(before) : rest.length);
+			else if (drop && before !== home) o.onMove?.(before ? rest.indexOf(before) : rest.length);
 			void tick().then(() => {
 				play(GAP_MS);
 				if (into) flyInto(held.el, into);
@@ -772,20 +793,24 @@ export function startItemDrag(e: PointerEvent, onMove: (at: number) => void) {
 	});
 }
 
-/** Drag a project on its area's page: reorder it, or drop it on another area in the sidebar. */
+/**
+ * Drag a project's row onto an area or a list in the sidebar. On its area's page it can also be
+ * reordered; other lists follow the order of the sidebar.
+ */
 export function startProjectRowDrag(e: PointerEvent, id: string) {
 	if (e.button !== 0 || !e.isPrimary) return;
-	const areaId = data.projects[id]?.areaId;
-	if (!areaId) return;
+	if (!data.projects[id]) return;
+	const { areaId } = data.projects[id];
 	const key = 'pr:' + id;
 	dragInList(e, e.currentTarget as HTMLElement, {
 		hold: e.pointerType === 'touch',
 		items: '.projrow',
 		self: `[data-flip="${CSS.escape(key)}"]`,
 		key: 'f:' + key,
-		onMove: (at) => moveProject(id, areaId, at),
-		accepts: (t) => t.startsWith('area:') && t !== 'area:' + areaId,
+		onMove: ui.view.type === 'area' ? (at) => moveProject(id, areaId, at) : undefined,
+		accepts: (t) => takesProject(t) || (t.startsWith('area:') && t !== 'area:' + areaId),
 		onInto(t) {
+			if (takesProject(t)) return dropProjectOn(id, t);
 			const to = t.slice('area:'.length);
 			moveProject(id, to, projectsIn(data, to).filter((p) => p.id !== id).length);
 			toast(`Moved to ${data.areas[to]?.title || 'New Area'}`);

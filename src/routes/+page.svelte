@@ -77,7 +77,11 @@
 			status.loaded,
 			ui.openId,
 			ui.tagFilter,
-			built.sections.map((s) => [s.key, s.items.map((t) => t.id)]),
+			built.sections.map((s) => [
+				s.key,
+				s.items.map((t) => t.id),
+				s.projectsList?.map((p) => p.id)
+			]),
 			// The sidebar's projects and areas.
 			[null, ...list(data, 'areas').sort(byOrder)].map((a) => [
 				a?.id,

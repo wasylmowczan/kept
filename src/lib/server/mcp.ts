@@ -17,6 +17,7 @@ import {
 	isNote,
 	isOpen,
 	list,
+	projectWhen,
 	repeatLabel,
 	reopen,
 	whenFields,
@@ -157,7 +158,15 @@ function listItems(
 			// The Logbook's own titles go by the server's clock; every item says when it was completed.
 			group: view.type === 'logbook' ? null : sec.key.match(/^up:(.+)/)?.[1] || sec.title,
 			items,
-			projects: sec.projectsList?.map((p) => ({ id: p.id, title: p.title })),
+			projects: sec.projectsList?.map((p) =>
+				filled({
+					id: p.id,
+					title: p.title,
+					when: p.when,
+					evening: p.evening,
+					deadline: p.deadline
+				})
+			),
 			completed_projects: sec.loggedProjects?.map((p) => ({
 				id: p.id,
 				title: p.title,
@@ -204,6 +213,8 @@ function listLists(s: Snapshot) {
 					id: p.id,
 					title: p.title,
 					area: p.areaId && s.data.areas[p.areaId]?.title,
+					when: p.when,
+					evening: p.evening,
 					deadline: p.deadline,
 					notes: p.notes
 				})
@@ -530,6 +541,11 @@ function buildServer(db: Db, userId: string, scopes: string[]) {
 				title: z.string(),
 				notes: z.string().optional(),
 				area: z.string().optional().describe('The area it belongs to, by id or exact name.'),
+				when: whenField
+					.optional()
+					.describe(
+						'The day it starts, as YYYY-MM-DD or in words, or "someday". Until then its undated to-dos are left out of Anytime.'
+					),
 				deadline: deadlineField.optional()
 			}),
 			annotations: adds
@@ -545,13 +561,21 @@ function buildServer(db: Db, userId: string, scopes: string[]) {
 				title: a.title.trim(),
 				notes: a.notes ?? '',
 				areaId: area?.id ?? null,
+				...projectWhen(a.when === undefined ? null : parseWhen(a.when, s.today)),
 				deadline: a.deadline === undefined ? null : parseDeadline(a.deadline, s.today),
 				order: now,
 				createdAt: now
 			});
 			const newId = crypto.randomUUID();
 			await upsert(db, userId, 'projects', newId, doc);
-			return filled({ id: newId, title: doc.title, area: area?.title, deadline: doc.deadline });
+			return filled({
+				id: newId,
+				title: doc.title,
+				area: area?.title,
+				when: doc.when,
+				evening: doc.evening,
+				deadline: doc.deadline
+			});
 		})
 	);
 	return server;

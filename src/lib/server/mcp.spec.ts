@@ -383,6 +383,19 @@ describe('reading', () => {
 		expect((await ann.sync()).todos[0]).toMatchObject({ projectId: 'p2', headingId: null });
 	});
 
+	it('adds a project that starts later, and lists it where it waits', async () => {
+		const made = await anns.use('create_project', { title: 'Trip', when: 'someday' });
+		expect(made).toMatchObject({ title: 'Trip', when: 'someday' });
+		expect((await anns.use('list_items', { list: 'someday' })).groups).toEqual([
+			{ projects: [{ id: made.id, title: 'Trip', when: 'someday' }] }
+		]);
+		await ann.put('todos/a', todo({ title: 'Book', projectId: made.id as string }));
+		expect(await anns.use('list_items', { list: 'anytime' })).toMatchObject({ total: 0 });
+		expect(await anns.fail('create_project', { title: 'Trip', when: 'whenever' })).toMatch(
+			/not a date/
+		);
+	});
+
 	it('asks for an id when a name is not unique', async () => {
 		await ann.put('projects/p1', { ...PROJECT_DEFAULTS, title: 'Trip' });
 		await ann.put('projects/p2', { ...PROJECT_DEFAULTS, title: 'Trip' });

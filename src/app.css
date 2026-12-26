@@ -279,6 +279,16 @@ svg.ic.lg {
 .nav-item.proj {
 	font-weight: 500;
 }
+/* Parked in Someday, or not started yet. */
+.nav-item.waiting :is(.lbl, .pie) {
+	color: var(--muted);
+}
+.nav-item.waiting .pie {
+	opacity: 0.7;
+}
+.nav-item.waiting.drop-over .lbl {
+	color: inherit;
+}
 .nav-item.indent {
 	padding-left: 18px;
 }

@@ -52,6 +52,9 @@ export interface Project {
 	title: string;
 	notes: string;
 	areaId: string | null;
+	/** When it starts: 'YYYY-MM-DD', 'someday', or null. */
+	when: string | null;
+	evening: boolean;
 	deadline: string | null;
 	status: Status;
 	completedAt: number | null;
@@ -132,6 +135,8 @@ export const PROJECT_DEFAULTS: Project = {
 	title: '',
 	notes: '',
 	areaId: null,
+	when: null,
+	evening: false,
 	deadline: null,
 	status: 'open',
 	completedAt: null,

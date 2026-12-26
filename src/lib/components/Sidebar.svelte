@@ -6,6 +6,7 @@
 		isNote,
 		isOpen,
 		isToday,
+		isWaiting,
 		list,
 		projectDone,
 		projectsIn,
@@ -25,10 +26,11 @@
 	const open = $derived(
 		list(data, 'todos').filter((t) => isOpen(t) && !isNote(t) && !projectDone(data, t.projectId))
 	);
+	const dated = $derived([...open, ...list(data, 'projects').filter((p) => p.status === 'open')]);
 	const counts = $derived({
 		inbox: open.filter(isInbox).length,
-		today: open.filter((t) => isToday(t, td)).length,
-		due: open.filter((t) => isDate(t.deadline) && t.deadline <= td).length
+		today: dated.filter((t) => isToday(t, td)).length,
+		due: dated.filter((t) => isDate(t.deadline) && t.deadline <= td).length
 	});
 	const areas = $derived(list(data, 'areas').sort(byOrder));
 	const v = $derived(ui.view);
@@ -76,6 +78,7 @@
 	<button
 		class="nav-item proj"
 		class:indent
+		class:waiting={isWaiting(p, td)}
 		class:active={v.type === 'project' && v.id === p.id}
 		data-project={p.id}
 		data-flip={'sp:' + p.id}
