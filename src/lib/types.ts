@@ -88,6 +88,9 @@ export interface SyncResponse {
 	areas: SyncRow<'areas'>[];
 }
 
+/** What the Trash endpoint returns: deleted rows, whose `updatedAt` is when they were deleted. */
+export type TrashResponse = Pick<SyncResponse, 'userId' | Kind>;
+
 export const TODO_DEFAULTS: Todo = {
 	type: 'todo',
 	title: '',

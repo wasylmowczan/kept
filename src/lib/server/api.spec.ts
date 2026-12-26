@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AREA_DEFAULTS, PROJECT_DEFAULTS, TODO_DEFAULTS } from '../types';
+import { AREA_DEFAULTS, PROJECT_DEFAULTS, TODO_DEFAULTS, type TrashResponse } from '../types';
 import { TOMBSTONE_TTL } from './db';
 import { startApp } from './test-app';
 import { settled } from './test-workers';
@@ -29,7 +29,9 @@ describe('signed out', () => {
 	it.each([
 		['GET', '/api/sync'],
 		['PUT', '/api/todos/a'],
-		['DELETE', '/api/todos/a']
+		['DELETE', '/api/todos/a'],
+		['GET', '/api/trash'],
+		['DELETE', '/api/trash?upTo=9999999999999']
 	])('answers 401 to %s %s', async (method, path) => {
 		await ann.put('todos/a', todo('Mine'));
 		const before = await rows('todos');
@@ -157,6 +159,93 @@ describe('saving', () => {
 		const now = await ann.sync();
 		for (const k of ['todos', 'projects', 'areas'] as const)
 			expect(now[k].map((r) => r.title)).toEqual(['Saved']);
+	});
+});
+
+describe('trash', () => {
+	const open = async (who: Person) =>
+		(await (await who.call('GET', '/api/trash')).json()) as TrashResponse;
+	const empty = (who: Person, upTo: number | string) =>
+		who.call('DELETE', `/api/trash?upTo=${upTo}`);
+	const later = () => new Promise((r) => setTimeout(r, 5));
+
+	it('lists what was deleted with its contents, and nothing that is still there', async () => {
+		const milk = { ...todo('Milk'), notes: 'Oat', tags: ['shop'], projectId: 'p', order: 4 };
+		await ann.put('todos/a', milk);
+		await ann.put('todos/live', todo('Live'));
+		await ann.put('todos/blank', todo(''));
+		await ann.put('todos/tagged', { ...todo(''), tags: ['x'] });
+		await ann.put('projects/p', { ...PROJECT_DEFAULTS, title: 'Garden' });
+		await ann.put('areas/h', { ...AREA_DEFAULTS, title: 'Home' });
+		for (const x of ['todos/a', 'todos/blank', 'todos/tagged', 'projects/p', 'areas/h'])
+			await ann.del(x);
+		const t = await open(ann);
+		expect(t.todos.map((r) => r.id).sort()).toEqual(['a', 'tagged']);
+		expect(t.todos.find((r) => r.id === 'a')).toMatchObject(milk);
+		expect(t.projects.map((r) => r.title)).toEqual(['Garden']);
+		expect(t.areas.map((r) => r.title)).toEqual(['Home']);
+	});
+
+	it('is separate for each person, also when emptied', async () => {
+		for (const who of [ann, bob]) {
+			await who.put('todos/a', todo('Milk'));
+			await who.del('todos/a');
+		}
+		await empty(ann, Date.now());
+		expect((await open(ann)).todos).toEqual([]);
+		expect((await open(bob)).todos.map((r) => r.title)).toEqual(['Milk']);
+	});
+
+	it('erases the contents when emptied, but still tells other devices about the deletion', async () => {
+		await ann.put('todos/a', {
+			...todo('Secret'),
+			notes: 'Secret',
+			tags: ['Secret'],
+			checklist: [{ id: 'c', title: 'Secret', done: false }]
+		});
+		await ann.put('projects/p', { ...PROJECT_DEFAULTS, title: 'Secret', notes: 'Secret' });
+		await ann.put('areas/h', { ...AREA_DEFAULTS, title: 'Secret' });
+		await ann.put('todos/live', todo('Live'));
+		for (const x of ['todos/a', 'projects/p', 'areas/h']) await ann.del(x);
+		expect((await empty(ann, Date.now())).status).toBe(200);
+
+		const left = [await rows('todos'), await rows('projects'), await rows('areas')];
+		expect(JSON.stringify(left)).not.toContain('Secret');
+		const seen = await ann.sync(Date.now() - 60_000);
+		expect(seen.todos.map((r) => [r.id, r.deleted]).sort()).toEqual([
+			['a', true],
+			['live', false]
+		]);
+		expect(seen.todos.find((r) => r.id === 'live')?.title).toBe('Live');
+		expect([seen.projects[0].deleted, seen.areas[0].deleted]).toEqual([true, true]);
+	});
+
+	it('keeps what was deleted after the list was loaded', async () => {
+		await ann.put('todos/seen', todo('Seen'));
+		await ann.put('todos/unseen', todo('Unseen'));
+		await ann.del('todos/seen');
+		const upTo = (await open(ann)).todos[0].updatedAt;
+		await later();
+		await ann.del('todos/unseen');
+		await empty(ann, upTo);
+		expect((await open(ann)).todos.map((r) => r.title)).toEqual(['Unseen']);
+	});
+
+	it.each(['', 'soon', '-1'])('refuses to empty without a proper time (%j)', async (upTo) => {
+		await ann.put('todos/a', todo('Milk'));
+		await ann.del('todos/a');
+		expect((await empty(ann, upTo)).status).toBe(400);
+		expect((await open(ann)).todos).toHaveLength(1);
+	});
+
+	it('leaves out what was deleted more than 30 days ago', async () => {
+		await ann.put('todos/a', todo('Old'));
+		await ann.del('todos/a');
+		await app.db
+			.prepare('update todos set updated_at = ?')
+			.bind(Date.now() - TOMBSTONE_TTL - 1000)
+			.run();
+		expect((await open(ann)).todos).toEqual([]);
 	});
 });
 

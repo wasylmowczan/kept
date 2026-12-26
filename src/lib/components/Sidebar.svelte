@@ -100,7 +100,9 @@
 					k
 				)}{/each}
 		</div>
-		<div class="nav-group">{@render viewItem('notes')}{@render viewItem('logbook')}</div>
+		<div class="nav-group">
+			{@render viewItem('notes')}{@render viewItem('logbook')}{@render viewItem('trash')}
+		</div>
 		<div class="nav-group" data-projects>
 			{#each projectsIn(data, null) as p (p.id)}{@render projItem(p, false)}{/each}
 			{#each areas as a (a.id)}

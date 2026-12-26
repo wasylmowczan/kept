@@ -222,6 +222,72 @@ describe('saving', () => {
 	});
 });
 
+describe('the last text before deleting', () => {
+	const sent = () => server.writes.map((w) => `${w.method} ${w.body?.title ?? ''}`.trim());
+
+	it('is saved first, so the Trash has it', async () => {
+		server.todos.a = todo('Milk');
+		const s = await open();
+		s.patch('todos', 'a', { title: 'Oat milk' }, 500);
+		s.deleteTodo('a');
+		await tick(1000);
+		expect(sent()).toEqual(['PUT Oat milk', 'DELETE']);
+		expect(server.todos).toEqual({});
+	});
+
+	it('survives being offline and a reload', async () => {
+		server.todos.a = todo('Milk');
+		let s = await open();
+		server.onWrite = server.onSync = noNetwork;
+		s.patch('todos', 'a', { title: 'Oat milk' });
+		await tick(100);
+		s.deleteTodo('a');
+		await tick(1000);
+		s = await open();
+		server.writes = [];
+		server.onWrite = server.onSync = null;
+		window.dispatchEvent(new Event('online'));
+		await tick(6000);
+		expect(sent()).toEqual(['PUT Oat milk', 'DELETE']);
+		expect(titles(s)).toEqual([]);
+	});
+
+	it('is kept when it was on its way and did not arrive', async () => {
+		server.todos.a = todo('Milk');
+		const s = await open();
+		const slow = held(noNetwork);
+		server.onWrite = slow.reply;
+		s.patch('todos', 'a', { title: 'Oat milk' });
+		await tick();
+		s.deleteTodo('a');
+		slow.release();
+		await tick();
+		server.writes = [];
+		server.onWrite = null;
+		await tick(6000);
+		expect(sent()).toEqual(['PUT Oat milk', 'DELETE']);
+	});
+
+	it('does not stop the deletion when the server refuses it', async () => {
+		server.todos.a = todo('Milk');
+		const s = await open();
+		let n = 0;
+		server.onWrite = () => (n++ ? json({}) : json({ error: 'title is too long' }, 400));
+		s.patch('todos', 'a', { title: 'Too long' }, 500);
+		s.deleteTodo('a');
+		await tick(10_000);
+		expect(server.writes.map((w) => w.method)).toEqual(['PUT', 'DELETE']);
+	});
+
+	it('is not sent for a new to-do without anything in it', async () => {
+		const s = await open();
+		s.put('todos', 'a', todo(''), 500);
+		s.remove('todos', 'a');
+		await tick(1000);
+		expect(sent()).toEqual(['DELETE']);
+	});
+});
+
 describe('after a reload', () => {
 	it('shows the saved copy before the server answers', async () => {
 		server.todos.a = todo('Milk');

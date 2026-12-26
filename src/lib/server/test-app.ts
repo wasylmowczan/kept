@@ -40,6 +40,7 @@ export async function startApp() {
 
 	const { handle } = await import('../../hooks.server');
 	const doc = await import('../../routes/api/[kind]/[id]/+server');
+	const trashRoute = await import('../../routes/api/trash/+server');
 	const syncRoute = await import('../../routes/api/sync/+server');
 
 	/** Sends a request through hooks.server.ts and then to the matching route. */
@@ -49,6 +50,10 @@ export async function startApp() {
 		const resolve = async () => {
 			const { pathname } = event.url;
 			if (pathname === '/api/sync') return syncRoute.GET(event as never);
+			if (pathname === '/api/trash')
+				return req.method === 'DELETE'
+					? trashRoute.DELETE(event as never)
+					: trashRoute.GET(event as never);
 			const m = pathname.match(/^\/api\/([^/]+)\/([^/]+)$/);
 			if (!m) return new Response('page');
 			event.params = { kind: m[1], id: decodeURIComponent(m[2]) };

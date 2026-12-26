@@ -45,6 +45,7 @@ describe('⌘Z', () => {
 		['tagging', { tags: ['x'] }, () => s.patch('todos', 'a', { tags: ['x', 'y'] })],
 		['a deadline', {}, () => s.patch('todos', 'a', { deadline: '2026-12-24' })],
 		['turning into a note', { when: today(), tags: ['x'] }, () => s.setType('a', 'note')],
+		['dropping on the Trash', { inbox: true }, () => s.dropOn(['a'], 'trash')],
 		['deleting the project', { projectId: 'p' }, () => s.deleteProject('p')],
 		['deleting the area', { areaId: 'home' }, () => s.deleteArea('home')],
 		['completing the project', { projectId: 'p' }, () => s.completeProject('p')]

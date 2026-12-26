@@ -9,7 +9,7 @@ export interface Data {
 }
 
 export type BuiltinView =
-	'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'notes';
+	'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'notes' | 'trash';
 export type View =
 	| { type: BuiltinView }
 	| { type: 'project'; id: string }
@@ -26,7 +26,8 @@ export const VIEWS: Record<
 	anytime: { title: 'Anytime', icon: 'layers', color: 'var(--c-any)', key: '4' },
 	someday: { title: 'Someday', icon: 'box', color: 'var(--c-some)', key: '5' },
 	logbook: { title: 'Logbook', icon: 'log', color: 'var(--c-log)', key: '6' },
-	notes: { title: 'Notes', icon: 'note', color: 'var(--c-notes)', key: '7' }
+	notes: { title: 'Notes', icon: 'note', color: 'var(--c-notes)', key: '7' },
+	trash: { title: 'Trash', icon: 'trash', color: 'var(--muted)', key: '' }
 };
 export const BUILTIN = Object.keys(VIEWS) as BuiltinView[];
 export const isBuiltin = (v: View): v is { type: BuiltinView } => v.type in VIEWS;
@@ -525,6 +526,9 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 				empty: ['Logbook is empty', 'Completed to-dos and projects are kept here.']
 			};
 		}
+		// Deleted items are not part of `data`; Trash.svelte loads and shows them.
+		case 'trash':
+			return { sections: [], defaults: null, empty: null };
 		case 'project': {
 			const pNotes = notesSec(view.id, (t) => t.projectId === view.id);
 			if (data.projects[view.id]?.view === 'board') {

@@ -16,6 +16,7 @@
 	import SectionView from '#lib/components/Section.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import Toasts from '#lib/components/Toasts.svelte';
+	import Trash from '#lib/components/Trash.svelte';
 	import ViewHeader from '#lib/components/ViewHeader.svelte';
 
 	onMount(() => {
@@ -165,6 +166,7 @@
 					{:else}
 						{#each built.sections as s (s.key)}<SectionView {s} />{/each}
 					{/if}
+					{#if v.type === 'trash'}<Trash />{/if}
 					{#if !anyItems && built.empty}
 						<div class="empty"><b>{built.empty[0]}</b>{built.empty[1]}</div>
 					{:else if !anyItems && !built.board && (v.type === 'project' || v.type === 'area')}
