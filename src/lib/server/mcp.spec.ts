@@ -33,10 +33,13 @@ const appFetch = (url: string | URL, init?: RequestInit) => app.request(String(u
 type Answer = Record<string, unknown> & { id: string };
 type Assistant = Awaited<ReturnType<typeof connect>>;
 
-/** Connects an assistant to someone's Kept. `scope` is what the person approves, by default everything. */
+/**
+ * Connects an assistant to someone's Kept. `scope` is what the person approves, by default everything
+ * the assistant asks for. `asks` replaces what the official client would ask for.
+ */
 async function connect(
 	person: Person,
-	{ scope, name = 'Helper' }: { scope?: string; name?: string } = {}
+	{ scope, asks, name = 'Helper' }: { scope?: string; asks?: string; name?: string } = {}
 ) {
 	const saved: { client?: never; tokens?: { access_token: string }; verifier?: string } = {};
 	let authorize: URL | undefined;
@@ -52,7 +55,10 @@ async function connect(
 		saveClientInformation: (c) => void (saved.client = c as never),
 		tokens: () => saved.tokens as never,
 		saveTokens: (t) => void (saved.tokens = t),
-		redirectToAuthorization: (url) => void (authorize = url),
+		redirectToAuthorization: (url) => {
+			if (asks) url.searchParams.set('scope', asks);
+			authorize = url;
+		},
 		saveCodeVerifier: (v) => void (saved.verifier = v),
 		codeVerifier: () => saved.verifier!
 	};
@@ -217,6 +223,36 @@ describe('connecting', () => {
 			.catch(() => {});
 		expect((await ann.sync()).todos).toEqual([]);
 	});
+
+	it.each([
+		{ approves: 'everything', scope: undefined, tool: 'create_item' },
+		{ approves: 'reading', scope: 'todos:read offline_access', tool: undefined }
+	])(
+		'keeps an app that only asks for the listed scopes signed in, after approving $approves',
+		async ({ scope, tool }) => {
+			// Like T3 Code: it asks for what the metadata of /mcp lists, which has no offline_access.
+			const listed = await app.request(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+			const { scopes_supported } = (await listed.json()) as { scopes_supported: string[] };
+			expect(scopes_supported).toEqual(['todos:read', 'todos:write']);
+			const helper = await connect(ann, { asks: scopes_supported.join(' '), scope });
+			const before = helper.saved.tokens!.access_token;
+
+			vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 });
+			try {
+				const expired = await app.request(`${ORIGIN}/mcp`, {
+					method: 'POST',
+					headers: { authorization: `Bearer ${before}` }
+				});
+				expect(expired.status).toBe(401);
+				await helper.use('list_lists');
+				expect(helper.saved.tokens!.access_token).not.toBe(before);
+				const { tools } = await helper.client.listTools();
+				expect(tools.find((t) => t.name === 'create_item')?.name).toBe(tool);
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+	);
 
 	it('marks only deleting as destructive', async () => {
 		const { tools } = await anns.client.listTools();
