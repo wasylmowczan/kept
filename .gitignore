@@ -12,6 +12,10 @@ node_modules
 .DS_Store
 Thumbs.db
 
+# Browser tests
+/test-results
+/playwright-report
+
 # Env
 .env
 .env.*
