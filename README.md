@@ -1,0 +1,244 @@
+# Kept
+
+A calm to-do app for one person or a small group, that you host yourself. It has the lists you'd expect (Inbox, Today, Upcoming, Anytime, Someday), plus projects, areas and notes, in a fast web app for desktop and phone.
+
+There is no shared Kept service to sign up for. Each person runs their own copy on their own Cloudflare account, so your to-dos stay in your own database. It is designed to fit in Cloudflare's free tier for personal use.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/today-dark.png">
+  <img alt="The Today list in Kept, with a This Evening section and a sidebar of projects and areas" src="docs/today-light.png">
+</picture>
+
+<details>
+<summary>More screenshots: project board and phone</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
+  <img alt="A project shown as a board with columns" src="docs/board-light.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/phone-dark.png">
+  <img alt="The Today list on a phone" src="docs/phone-light.png" width="320">
+</picture>
+
+</details>
+
+## Features
+
+- **Lists:** Inbox, Today with This Evening, Upcoming, Anytime, Someday and Logbook.
+- **Projects and areas**, with each project shown as a list or as a board with an In Progress column.
+- **Notes** for things to keep rather than do.
+- **To-dos** with notes, checklists, tags, deadlines and repeats.
+- **Plain-language dates:** type `next fri`, `in 3 days` or `24 dec`.
+- **Fast to use:** drag and drop, swipes, multi-select, Quick Find and [keyboard shortcuts](#keyboard-shortcuts).
+- **Keeps working when the connection drops:** changes in an open tab are saved in the browser and sent when you're back online. Opening the app still needs a connection.
+- **Sync** between your devices, every 30 seconds and whenever you return to the tab.
+- **Sign-in** with Google or a passkey. Each person sees only their own lists.
+- **Light and dark**, following your system.
+
+## Built with
+
+| Piece                                                     | What it does                                                         |
+| --------------------------------------------------------- | -------------------------------------------------------------------- |
+| **SvelteKit 3 + Svelte 5** on **Workers** (static assets) | The app shell, client-side UI and a small JSON API                   |
+| **D1** (SQLite) via **Drizzle ORM**                       | Stores to-dos, projects and areas, one row per item, per user        |
+| **Better Auth**                                           | Accounts: sign up with Google, then sign in with Google or a passkey |
+
+## What you need
+
+- **Node.js** 22.17 or later in the 22 line, or 24 or later (not 23), with npm.
+- **A Google OAuth client**, free, for sign-in. You need it locally too, because accounts are created with Google. See [Google sign-in](#2-google-sign-in).
+- **A Cloudflare account**, free, to deploy. Not needed to run Kept locally.
+
+## Run it locally
+
+```sh
+git clone <this repository's URL> kept
+cd kept
+npm ci
+cp .dev.vars.example .dev.vars      # then fill in the Google client ID and secret
+npm run db:migrate:local            # creates the tables in a local D1 file
+npm run dev                         # http://localhost:5173
+```
+
+`npm run preview` builds and runs the real Worker locally with `wrangler dev` (port 4173). To sign in there, add `http://localhost:4173` to your Google client as well.
+
+> npm 11.21+ only runs install scripts for packages listed in `allowScripts` in `package.json`. esbuild and workerd are approved there; if you upgrade them and see a warning, run `npm install-scripts approve esbuild workerd`.
+
+## Deploy
+
+### 1. Cloudflare
+
+```sh
+npx wrangler login
+npx wrangler d1 create kept      # prints a database_id, needed in step 3
+```
+
+If Wrangler offers to add the database to your config, say no: `wrangler.jsonc` already has an entry for it.
+
+### 2. Google sign-in
+
+In the [Google Cloud console](https://console.cloud.google.com/):
+
+1. Create a project (or pick one), then open **APIs & Services → OAuth consent screen**. Choose **External**, name the app _Kept_, and add your email as a support and developer contact. Only the basic `email`, `profile` and `openid` scopes are used.
+2. While the app is in **Testing**, only the Google accounts you list under **Test users** can sign in, so add your own. That's a good fit for a few people.
+3. Open **Credentials → Create credentials → OAuth client ID → Web application** and add:
+   - **Authorised JavaScript origins:** `https://kept.<your-subdomain>.workers.dev` (and `http://localhost:5173` for local development)
+   - **Authorised redirect URIs:** `https://kept.<your-subdomain>.workers.dev/api/auth/callback/google` (and `http://localhost:5173/api/auth/callback/google`)
+4. Copy the **Client ID** and **Client secret**.
+
+Your subdomain is shown on the Workers & Pages overview page in the Cloudflare dashboard.
+
+### 3. Settings and secrets
+
+Copy `.env.example` to `.env`, which Git ignores, and fill in:
+
+| Setting                  |                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| `CLOUDFLARE_DATABASE_ID` | The `database_id` from step 1                                                       |
+| `GOOGLE_CLIENT_ID`       | The client ID from step 2                                                           |
+| `OWNER_EMAIL`            | Your Google email. Always allowed to sign up                                        |
+| `ALLOWED_EMAILS`         | Comma-separated Google emails. Only these accounts, plus `OWNER_EMAIL`, can sign up |
+
+`npm run deploy` combines these with `wrangler.jsonc` into `wrangler.deploy.jsonc`, also ignored by Git. If you prefer, replace the `YOUR_…` placeholders in `wrangler.jsonc` instead.
+
+> [!IMPORTANT]
+> **Set `ALLOWED_EMAILS`.** While it is empty, Kept accepts anyone with a Google account who can reach your address, even if `OWNER_EMAIL` is set. To keep Kept to yourself, put your own email in both. The list is checked when an account is created, so removing someone later doesn't close an account they already have.
+
+Then store the two secrets in Cloudflare. If Wrangler says the Worker doesn't exist yet, let it create one.
+
+```sh
+openssl rand -base64 32 | npx wrangler secret put BETTER_AUTH_SECRET
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+```
+
+Keep `BETTER_AUTH_SECRET` stable: changing it signs everyone out.
+
+### 4. Deploy
+
+```sh
+npm run deploy      # fill in the settings, build, apply migrations to D1, upload the Worker
+```
+
+Open the `workers.dev` URL, choose **Continue with Google**, then open the account menu (top right) and **Add a passkey on this device**. From then on that device can sign in with Face ID, Touch ID, Windows Hello or a security key.
+
+### 5. Deploy automatically on push (optional)
+
+`.github/workflows/deploy.yml` can run the tests and `npm run deploy` on every push to `main`. It is **off by default**, so a fork deploys nothing until you turn it on. In your repository, open **Settings → Secrets and variables → Actions** and add:
+
+- The **variable** `DEPLOY_ENABLED` with the value `true`. Remove it to turn deploys off again.
+- The **secret** `CLOUDFLARE_API_TOKEN`: create one in the Cloudflare dashboard → **My Profile → API Tokens** from the **Edit Cloudflare Workers** template, then add the **Account → D1 → Edit** permission.
+- The **secret** `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers & Pages overview page, or by `npx wrangler whoami`.
+- The **secrets** `CLOUDFLARE_DATABASE_ID`, `GOOGLE_CLIENT_ID`, `OWNER_EMAIL` and `ALLOWED_EMAILS`, with the values from step 3.
+
+The Worker secrets (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`) stay in Cloudflare and are not needed in GitHub.
+
+## How sign-in works
+
+- [Better Auth](https://www.better-auth.com/) runs inside the Worker at `/api/auth/*` and stores users, sessions, linked Google accounts and passkeys in D1 (`src/lib/server/db/auth-schema.ts`, migration `drizzle/0001_auth.sql`).
+- Accounts are created with Google. Passkeys are added to an existing account from the account menu; they can't create an account on their own.
+- `src/hooks.server.ts` reads the session on every request. Pages redirect to `/login`, and `/api/*` answers `401`. Every to-do row is stored under the signed-in user's id.
+- Sessions last 90 days and are refreshed at most once a day. A short-lived signed cookie cache saves a D1 lookup on most requests.
+- The browser's offline copy is tied to the account. If a different account signs in on the same browser, the previous copy is discarded before anything is sent.
+- After changing the auth options in `auth-options.ts` (for example adding a plugin), run `npm run auth:schema` to regenerate the tables and a migration.
+
+## How it works
+
+```
+Browser (Svelte 5)                          Worker (SvelteKit)               D1
+──────────────────                          ─────────────────               ──
+local state + localStorage cache  ──PUT /api/todos/:id────────────▶  upsert row (user_id, id)
+pending-write queue (offline OK)  ──DELETE /api/todos/:id─────────▶  soft delete (tombstone)
+refresh on focus / every 30 s     ◀─GET /api/sync?since=<cursor>──  rows changed since cursor
+```
+
+- **Local first.** Every change updates the UI immediately, then is queued and sent to the Worker one document at a time. Typing is debounced. Unsent writes survive a reload and are retried when the connection returns.
+- **Incremental sync.** `GET /api/sync?since=` returns only rows changed since the last cursor, including deletions (soft-deleted rows). Tombstones older than 30 days are purged; a device that has been away longer simply does a full sync.
+- **Conflicts.** Last write wins per document. That's fine for one person on a few devices.
+- **Per user.** Every row carries the Better Auth `user_id`, and every query filters on it.
+
+### Want instant cross-device updates?
+
+The app re-syncs when a tab gains focus and every 30 seconds. For push updates, add a Durable Object per user that holds WebSocket connections and broadcasts a "changed" ping after each write; clients then call `syncNow()`. No other code needs to change.
+
+## Project layout
+
+```
+src/
+  hooks.server.ts          Better Auth handler + session check (redirect to /login, 401 for the API)
+  routes/
+    +page.svelte           App shell
+    login/+page.svelte     Sign-in page (Google, passkey)
+    api/sync/+server.ts    GET incremental sync
+    api/[kind]/[id]/…      PUT upsert, DELETE soft delete (kind = todos | projects | areas; notes are todos with type 'note')
+  lib/
+    types.ts               Shared document types
+    dates.ts               Date helpers + natural-language parser ("next fri", "24.12", "in 3 days")
+    model.ts               Pure rules: which list a to-do belongs to, grouping, repeats
+    store.svelte.ts        Reactive data, write queue, sync engine, actions
+    ui.svelte.ts           View state, selection, keyboard shortcuts
+    drag.ts                Drag to-dos, projects, areas, checklist items and the + button
+    swipe.ts               Trackpad and touch swipes: When, Move, hide or show the sidebar
+    motion.ts              Animates layout changes from the old positions to the new ones
+    auth-client.ts         Better Auth browser client
+    components/            Svelte components (rows, card, sidebar, popovers, modals, account)
+    server/
+      auth.ts              Better Auth instance: D1, sign-up allowlist, owner data hand-over
+      auth-options.ts      Options shared with the schema generator (Google, passkey, sessions)
+      validate.ts          Request body validation
+      db/schema.ts         Drizzle schema (to-dos, projects, areas)
+      db/auth-schema.ts    Drizzle schema for Better Auth (generated)
+      db/index.ts          Queries
+scripts/deploy-config.js   Fills your own settings into the deploy config
+drizzle/                   SQL migrations (generated by drizzle-kit, applied by wrangler)
+```
+
+## Scripts
+
+| Command                                          |                                                    |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `npm run dev`                                    | Vite dev server with local D1 bindings             |
+| `npm run check`                                  | Regenerate Worker types and type-check             |
+| `npm test`                                       | All tests (see below)                              |
+| `npm run db:generate`                            | Create a new migration after editing `schema.ts`   |
+| `npm run db:migrate:local` / `db:migrate:remote` | Apply migrations                                   |
+| `npm run auth:schema`                            | Regenerate Better Auth tables and a migration      |
+| `npm run deploy`                                 | Fill in settings, build, migrate remote D1, deploy |
+
+## Tests
+
+`npm test` runs everything and needs no secrets, accounts or running server. `npx vitest` re-runs tests as you edit. Every pull request runs them too.
+
+- **Rules** (`dates.spec.ts`, `model.spec.ts`): the date parser, which list a to-do belongs to, ordering and repeats.
+- **API, sync and sign-up** (`src/lib/server/*.spec.ts`): the real request handler and routes against an empty in-memory D1 database with every migration applied. Google is faked, so sign-in runs the real callback.
+- **Browser data** (`store.svelte.spec.ts`): the write queue, retries, reloads and switching accounts, in jsdom with a stand-in server. Files that use Svelte runes or browser APIs end in `.svelte.spec.ts`.
+
+## Keyboard shortcuts
+
+`N` new to-do · `⇧N` new note · `/` or `⌘K` Quick Find · `Enter` open · `Esc` close · `↑↓`/`J K` select · `⇧↑↓`, `⌘`-click or `⇧`-click select several · `⌘A` select all · `⌥↑↓` reorder (also a focused project or area in the sidebar) · `X` complete · `T` Today · `E` This Evening · `O` Someday · `S` When… · `D` Deadline… · `M` Move… · `#` tags · `⌫` delete · `1–7` switch list · `?` all shortcuts.
+
+## Contributing
+
+Bug reports and pull requests are welcome. For a larger change, open an issue first so we can agree on the approach.
+
+Before you open a pull request, run:
+
+```sh
+npm run check       # types
+npm test            # tests
+npx prettier --write <the files you changed>
+```
+
+Every pull request is type-checked, tested and built automatically.
+
+- **Bugs:** open an issue with what you did, what you expected and what happened, plus your browser and device. Leave out private to-dos and email addresses.
+- **Security problems:** please don't open a public issue. Report them privately through **Security → Report a vulnerability** on the GitHub repository.
+
+## Acknowledgements
+
+Kept is inspired by [Things](https://culturedcode.com/things/). It is an independent project, not affiliated with or endorsed by Cultured Code.
+
+## License
+
+[MIT](LICENSE)

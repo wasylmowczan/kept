@@ -1,0 +1,564 @@
+// Client-side data and the sync engine.
+// Every change is applied locally first, then sent to the Worker one document at a time.
+// Pending writes and the last synced snapshot are cached in localStorage, so the app opens instantly
+// and edits made offline are sent when the connection comes back.
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { addDays, isDate, today, fmtShort } from './dates';
+import { isNote, isOpen, nextCopy, placeArea, placeProject, type Data } from './model';
+import { authClient } from './auth-client';
+import { toast } from './toast.svelte';
+import {
+	DEFAULTS,
+	KINDS,
+	type Area,
+	type DocMap,
+	type ItemType,
+	type Kind,
+	type Project,
+	type SyncResponse,
+	type Todo
+} from './types';
+
+export const data: Data = $state({ todos: {}, projects: {}, areas: {} });
+export const status = $state({
+	loaded: false,
+	syncing: false,
+	saving: false,
+	offline: false,
+	signedOut: false
+});
+export const recentlyDone = new SvelteSet<string>();
+export const pinned = new SvelteMap<string, string>();
+
+export const uid = () =>
+	crypto.randomUUID
+		? crypto.randomUUID()
+		: 'id' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+export function norm<K extends Kind>(kind: K, d: Partial<DocMap[K]>): DocMap[K] {
+	const o = { ...DEFAULTS[kind], ...d } as DocMap[K];
+	if (kind === 'todos') {
+		const t = o as Todo;
+		if (!Array.isArray(t.tags)) t.tags = [];
+		if (!Array.isArray(t.checklist)) t.checklist = [];
+	}
+	return o;
+}
+
+// ------------------------------------------------------------ persistence
+
+const CACHE_KEY = 'kept-cache-v1';
+const PENDING_KEY = 'kept-pending-v1';
+let cursor = 0;
+/** The user the cached data and queued writes belong to. */
+let owner: string | null = null;
+/** Queued writes are only sent once a sync has confirmed they belong to the signed-in user. */
+let verified = false;
+
+type Op = { kind: Kind; id: string; doc: DocMap[Kind] | null };
+const pending = new Map<string, Op>();
+/** Writes sent to the Worker that have not been answered yet. */
+const inflight = new Map<string, Op>();
+/** Documents changed or saved while a sync is running; its answer may hold an older copy of them. */
+const touched = new Set<string>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const keyOf = (kind: Kind, id: string) => `${kind}/${id}`;
+/** True when this browser has a newer version of a document than the sync being read. */
+function changedHere(kind: Kind, id: string) {
+	const key = keyOf(kind, id);
+	return pending.has(key) || inflight.has(key) || timers.has(key) || touched.has(key);
+}
+
+function store(key: string, value: unknown) {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch {
+		/* storage full or blocked: the server copy is still the source of truth */
+	}
+}
+function load<T>(key: string): T | null {
+	try {
+		const v = localStorage.getItem(key);
+		return v ? (JSON.parse(v) as T) : null;
+	} catch {
+		return null;
+	}
+}
+
+let cacheTimer: ReturnType<typeof setTimeout> | undefined;
+function saveCache() {
+	clearTimeout(cacheTimer);
+	cacheTimer = setTimeout(
+		() => store(CACHE_KEY, { cursor, userId: owner, data: $state.snapshot(data) }),
+		400
+	);
+}
+function savePending() {
+	// Includes writes still on their way: if the page closes now, there is no telling if they arrived.
+	const ops = new Map([...inflight, ...pending]);
+	store(PENDING_KEY, { userId: owner, ops: [...ops.values()] });
+	status.saving = pending.size + inflight.size + timers.size > 0;
+}
+
+// ------------------------------------------------------------ writes
+
+export function put<K extends Kind>(kind: K, id: string, doc: DocMap[K], delay = 0) {
+	(data[kind] as Record<string, DocMap[K]>)[id] = doc;
+	enqueue(kind, id, doc, delay);
+}
+
+export function patch<K extends Kind>(kind: K, id: string, fields: Partial<DocMap[K]>, delay = 0) {
+	const cur = (data[kind] as Record<string, DocMap[K]>)[id];
+	if (!cur) return;
+	put(kind, id, { ...$state.snapshot(cur), ...fields } as DocMap[K], delay);
+}
+
+export function remove(kind: Kind, id: string) {
+	if (!data[kind][id]) return;
+	delete data[kind][id];
+	enqueue(kind, id, null, 0);
+}
+
+function enqueue(kind: Kind, id: string, doc: DocMap[Kind] | null, delay: number) {
+	const key = keyOf(kind, id);
+	touched.add(key);
+	pending.set(key, { kind, id, doc: doc ? ($state.snapshot(doc) as DocMap[Kind]) : null });
+	clearTimeout(timers.get(key));
+	timers.delete(key);
+	if (delay) {
+		timers.set(
+			key,
+			setTimeout(() => {
+				timers.delete(key);
+				void flush(key);
+			}, delay)
+		);
+	}
+	savePending();
+	saveCache();
+	if (!delay) void flush(key);
+}
+
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleRetry() {
+	if (retryTimer) return;
+	retryTimer = setTimeout(() => {
+		retryTimer = undefined;
+		for (const key of [...pending.keys()]) void flush(key);
+	}, 5000);
+}
+
+/** Holds queued writes until a sync shows who is signed in: it may be someone else next time. */
+function sessionEnded() {
+	status.signedOut = true;
+	verified = false;
+}
+
+async function flush(key: string) {
+	if (!verified || inflight.has(key) || timers.has(key)) return;
+	const op = pending.get(key);
+	if (!op) return;
+	pending.delete(key);
+	inflight.set(key, op);
+	savePending();
+	try {
+		const res = await fetch(`/api/${op.kind}/${encodeURIComponent(op.id)}`, {
+			method: op.doc ? 'PUT' : 'DELETE',
+			headers: op.doc ? { 'content-type': 'application/json' } : undefined,
+			body: op.doc ? JSON.stringify(op.doc) : undefined
+		});
+		if (res.status === 401) {
+			sessionEnded();
+			throw new Error('signed out');
+		}
+		if (res.status >= 400 && res.status < 500) {
+			const body = (await res.json().catch(() => ({}))) as { error?: string };
+			toast(`A change could not be saved: ${body.error ?? res.statusText}`);
+		} else if (!res.ok) {
+			throw new Error(`HTTP ${res.status}`);
+		} else {
+			status.offline = false;
+		}
+	} catch {
+		// Keep the write unless a newer one for the same document replaced it, and try again later.
+		// If it is no longer in flight, the account changed meanwhile and it must not be sent.
+		if (!pending.has(key) && inflight.get(key) === op) pending.set(key, op);
+		status.offline = !status.signedOut;
+		scheduleRetry();
+	} finally {
+		if (inflight.get(key) === op) inflight.delete(key);
+		touched.add(key);
+		savePending();
+		if (pending.has(key) && !status.offline) void flush(key);
+	}
+}
+
+export function flushAll() {
+	for (const [key, t] of [...timers]) {
+		clearTimeout(t);
+		timers.delete(key);
+		void flush(key);
+	}
+}
+
+export function flushKey(kind: Kind, id: string) {
+	const key = keyOf(kind, id);
+	const t = timers.get(key);
+	if (t) {
+		clearTimeout(t);
+		timers.delete(key);
+		void flush(key);
+	}
+}
+
+// ------------------------------------------------------------ sync
+
+export async function syncNow() {
+	if (status.syncing) return;
+	status.syncing = true;
+	touched.clear();
+	try {
+		const res = await fetch(`/api/sync?since=${cursor}`, { cache: 'no-store' });
+		if (res.status === 401) {
+			sessionEnded();
+			return;
+		}
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		const body = (await res.json()) as SyncResponse;
+		if (owner && body.userId !== owner) {
+			// Another account signed in on this browser: drop the previous account's copy and start over.
+			resetLocal();
+			owner = body.userId;
+			status.syncing = false;
+			return syncNow();
+		}
+		owner = body.userId;
+		for (const kind of KINDS) {
+			const rows = body[kind];
+			const seen = new Set<string>();
+			for (const row of rows) {
+				const { id, updatedAt: _u, deleted, ...doc } = row as typeof row & { id: string };
+				seen.add(id);
+				if (changedHere(kind, id)) continue;
+				if (deleted) delete data[kind][id];
+				else
+					(data[kind] as Record<string, unknown>)[id] = norm(
+						kind,
+						doc as Partial<DocMap[typeof kind]>
+					);
+			}
+			if (body.full) {
+				for (const id of Object.keys(data[kind]))
+					if (!seen.has(id) && !changedHere(kind, id)) delete data[kind][id];
+			}
+		}
+		cursor = body.cursor;
+		status.offline = false;
+		status.signedOut = false;
+		saveCache();
+		if (!verified) {
+			verified = true;
+			for (const key of [...pending.keys()]) void flush(key);
+		}
+	} catch {
+		status.offline = true;
+	} finally {
+		status.syncing = false;
+		status.loaded = true;
+	}
+}
+
+let started = false;
+export function startSync() {
+	if (started) return;
+	started = true;
+	const cache = load<{ cursor: number; userId?: string | null; data: Data }>(CACHE_KEY);
+	const saved = load<{ userId?: string | null; ops: Op[] }>(PENDING_KEY);
+	owner = cache?.userId ?? saved?.userId ?? null;
+	if (cache?.data) {
+		for (const kind of KINDS)
+			for (const id in cache.data[kind] ?? {})
+				(data[kind] as Record<string, unknown>)[id] = norm(kind, cache.data[kind][id] as never);
+		cursor = cache.cursor || 0;
+		status.loaded = true;
+	}
+	const ops = saved && (!saved.userId || saved.userId === owner) ? (saved.ops ?? []) : [];
+	for (const op of ops) {
+		const key = keyOf(op.kind, op.id);
+		pending.set(key, op);
+		if (op.doc) (data[op.kind] as Record<string, unknown>)[op.id] = norm(op.kind, op.doc as never);
+		else delete data[op.kind][op.id];
+	}
+	void syncNow();
+
+	const refresh = () => {
+		if (document.visibilityState === 'visible') void syncNow();
+	};
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') flushAll();
+		else refresh();
+	});
+	addEventListener('focus', refresh);
+	addEventListener('online', () => {
+		for (const key of [...pending.keys()]) void flush(key);
+		refresh();
+	});
+	addEventListener('pagehide', flushAll);
+	setInterval(refresh, 30_000);
+}
+
+function resetLocal() {
+	for (const t of timers.values()) clearTimeout(t);
+	timers.clear();
+	pending.clear();
+	inflight.clear();
+	for (const kind of KINDS) for (const id of Object.keys(data[kind])) delete data[kind][id];
+	cursor = 0;
+	savePending();
+	saveCache();
+}
+
+/** Sends unsaved changes, signs out, and forgets the copy cached in this browser. */
+export async function signOut() {
+	flushAll();
+	for (let i = 0; i < 20 && (pending.size || inflight.size); i++)
+		await new Promise((r) => setTimeout(r, 150));
+	await authClient.signOut().catch(() => {});
+	try {
+		localStorage.removeItem(CACHE_KEY);
+		localStorage.removeItem(PENDING_KEY);
+	} catch {
+		/* ignore */
+	}
+	location.replace('/login');
+}
+
+// ------------------------------------------------------------ actions
+
+export function completeTodo(id: string, canceled = false) {
+	const t = data.todos[id];
+	if (!t || isNote(t)) return;
+	if (!isOpen(t)) {
+		const s = t.spawnedId ? data.todos[t.spawnedId] : undefined;
+		if (s && isOpen(s) && s.title === t.title) remove('todos', t.spawnedId!);
+		patch('todos', id, { status: 'open', completedAt: null, spawnedId: null });
+		return;
+	}
+	let spawnedId: string | null = null;
+	if (t.repeat && !canceled) {
+		spawnedId = uid();
+		const copy = nextCopy($state.snapshot(t) as Todo, today(), Date.now());
+		put('todos', spawnedId, copy);
+		toast(`Next “${t.title || 'to-do'}” scheduled for ${fmtShort(copy.when!)}`);
+	}
+	recentlyDone.add(id);
+	patch('todos', id, {
+		status: canceled ? 'canceled' : 'done',
+		completedAt: Date.now(),
+		spawnedId
+	});
+}
+
+/** Says what happened: "Moved to Garden", or "Moved 3 items to Garden". */
+export const say = (n: number, verb: string, rest: string) =>
+	toast(n > 1 ? `${verb} ${n} items ${rest}` : `${verb} ${rest}`);
+
+export function deleteTodos(ids: string[]) {
+	const copies = ids
+		.filter((id) => data.todos[id])
+		.map((id) => [id, $state.snapshot(data.todos[id]) as Todo] as const);
+	if (!copies.length) return;
+	for (const [id] of copies) {
+		pinned.delete(id);
+		remove('todos', id);
+	}
+	const first = copies[0][1];
+	toast(
+		copies.length > 1
+			? `Deleted ${copies.length} items`
+			: `Deleted “${first.title || (isNote(first) ? 'New Note' : 'New To-Do')}”`,
+		{
+			label: 'Undo',
+			fn: () => copies.forEach(([id, copy]) => put('todos', id, copy))
+		}
+	);
+}
+export const deleteTodo = (id: string) => deleteTodos([id]);
+
+export type WhenChoice = { date: string; evening?: boolean } | { someday: true } | null;
+
+export function setWhen(id: string, p: WhenChoice) {
+	const t = data.todos[id];
+	if (!t || isNote(t)) return;
+	if (!p) patch('todos', id, { when: null, evening: false });
+	else if ('someday' in p) patch('todos', id, { when: 'someday', evening: false, inbox: false });
+	else patch('todos', id, { when: p.date, evening: !!p.evening, inbox: false });
+}
+
+/** Turn a to-do into a note or back. A note drops its dates, repeat and progress. */
+export function setType(id: string, type: ItemType) {
+	const t = data.todos[id];
+	if (!t || t.type === type) return;
+	convert(id, type);
+	toast(type === 'note' ? 'Turned into a note' : 'Turned into a to-do');
+}
+
+function convert(id: string, type: ItemType) {
+	const t = data.todos[id];
+	if (type === 'note')
+		patch('todos', id, {
+			type,
+			when: null,
+			evening: false,
+			deadline: null,
+			repeat: null,
+			inProgress: false,
+			inbox: false,
+			todayOrder: null,
+			status: 'open',
+			completedAt: null,
+			spawnedId: null
+		});
+	// A to-do without a project or area lands in the Inbox rather than loose in Anytime.
+	else patch('todos', id, { type, inbox: !t.projectId && !t.areaId });
+}
+
+/** Move items to a sidebar list. `target` is "inbox", "today", "project:<id>", "area:<id>"… */
+export function dropOn(ids: string[], target: string) {
+	/** How many items got which message. */
+	const said = new Map<string, { n: number; verb: string; rest: string }>();
+	let stayed = false;
+	for (const id of ids) {
+		if (!data.todos[id]) continue;
+		pinned.delete(id);
+		const r = moveTo(id, target);
+		if (r === 'stays') stayed = true;
+		else if (r) {
+			const [verb, rest] = r;
+			const m = said.get(rest) ?? { n: 0, verb, rest };
+			said.set(rest, { ...m, n: m.n + 1 });
+		}
+	}
+	for (const { n, verb, rest } of said.values()) say(n, verb, rest);
+	if (stayed) toast('Notes stay put: they have no date and are never completed');
+}
+
+/** Moves one item. Returns what to tell the user, as a verb and the rest of the sentence. */
+function moveTo(id: string, target: string): [string, string] | 'stays' | null {
+	const t = data.todos[id];
+	const td = today();
+	const [kind, ref] = target.split(':');
+	if (isNote(t) && !['notes', 'inbox', 'project', 'area'].includes(kind)) return 'stays';
+	if (kind === 'notes' && !isNote(t)) {
+		convert(id, 'note');
+		return ['Turned', 'into a note'];
+	}
+	if (isNote(t) && (kind === 'notes' || kind === 'inbox')) {
+		patch('todos', id, { projectId: null, areaId: null, inbox: false });
+		return ['Moved', 'to Notes'];
+	}
+	switch (kind) {
+		case 'inbox':
+			patch('todos', id, {
+				inbox: true,
+				projectId: null,
+				areaId: null,
+				when: null,
+				evening: false
+			});
+			return ['Moved', 'to Inbox'];
+		case 'today':
+			patch('todos', id, { when: td, evening: false, inbox: false });
+			return ['Scheduled', 'for Today'];
+		case 'upcoming':
+			patch('todos', id, { when: addDays(td, 1), evening: false, inbox: false });
+			return ['Scheduled', 'for Tomorrow'];
+		case 'anytime':
+			patch('todos', id, { when: null, evening: false, inbox: false });
+			return ['Moved', 'to Anytime'];
+		case 'someday':
+			patch('todos', id, { when: 'someday', evening: false, inbox: false });
+			return ['Moved', 'to Someday'];
+		case 'logbook':
+			if (isOpen(t)) completeTodo(id);
+			return null;
+		case 'project':
+			if (!data.projects[ref]) return null;
+			patch('todos', id, { projectId: ref, areaId: null, inbox: false });
+			return ['Moved', `to ${data.projects[ref].title || 'New Project'}`];
+		case 'area':
+			if (!data.areas[ref]) return null;
+			patch('todos', id, { areaId: ref, projectId: null, inbox: false });
+			return ['Moved', `to ${data.areas[ref].title || 'New Area'}`];
+	}
+	return null;
+}
+
+/** Put a project at position `at` of an area, or outside any area. */
+export function moveProject(pid: string, areaId: string | null, at: number) {
+	if (!data.projects[pid]) return;
+	for (const [id, order] of Object.entries(placeProject(data, pid, areaId, at)))
+		patch('projects', id, id === pid ? { areaId, order } : { order });
+}
+
+/** Put an area at position `at`. Its projects and to-dos come along, as they belong to it. */
+export function moveArea(aid: string, at: number) {
+	if (!data.areas[aid]) return;
+	for (const [id, order] of Object.entries(placeArea(data, aid, at))) patch('areas', id, { order });
+}
+
+export function completeProject(pid: string) {
+	const now = Date.now();
+	for (const id in data.todos) {
+		const t = data.todos[id];
+		if (t.projectId === pid && isOpen(t) && !isNote(t))
+			patch('todos', id, { status: 'done', completedAt: now });
+	}
+	patch('projects', pid, { status: 'done', completedAt: now });
+}
+
+/** Deletes a project with its to-dos and notes. `undo` puts them all back. */
+export function deleteProject(pid: string) {
+	const project = $state.snapshot(data.projects[pid]) as Project;
+	const inside = Object.keys(data.todos)
+		.filter((id) => data.todos[id].projectId === pid)
+		.map((id) => [id, $state.snapshot(data.todos[id]) as Todo] as const);
+	for (const [id] of inside) remove('todos', id);
+	remove('projects', pid);
+	return {
+		count: inside.length,
+		undo() {
+			// Its area may have been deleted in the meantime.
+			const areaId = project.areaId && data.areas[project.areaId] ? project.areaId : null;
+			put('projects', pid, { ...project, areaId });
+			for (const [id, copy] of inside) put('todos', id, copy);
+		}
+	};
+}
+
+/** Deletes an area and keeps what was in it. `undo` brings the area back with its contents. */
+export function deleteArea(aid: string) {
+	const area = $state.snapshot(data.areas[aid]) as Area;
+	const projects = Object.keys(data.projects).filter((id) => data.projects[id].areaId === aid);
+	const todos = Object.keys(data.todos)
+		.filter((id) => data.todos[id].areaId === aid)
+		.map((id) => [id, $state.snapshot(data.todos[id]) as Todo] as const);
+	for (const id of projects) patch('projects', id, { areaId: null });
+	for (const [id] of todos) patch('todos', id, { areaId: null });
+	remove('areas', aid);
+	return {
+		undo() {
+			put('areas', aid, area);
+			// Leave alone anything that was moved somewhere else in the meantime.
+			for (const id of projects)
+				if (data.projects[id]?.areaId === null) patch('projects', id, { areaId: aid });
+			for (const [id, was] of todos) {
+				const t = data.todos[id];
+				if (t && t.areaId === null && t.projectId === was.projectId && t.inbox === was.inbox)
+					patch('todos', id, { areaId: aid });
+			}
+		}
+	};
+}
+
+export const hasDeadline = (t: Todo) => isDate(t.deadline);

@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local development. Never deployed.
+# Any long random string works locally, e.g. the output of `openssl rand -base64 32`.
+BETTER_AUTH_SECRET="local-dev-secret-change-me-0123456789abcdef"
+# To use Google sign-in locally, add http://localhost:5173 as an authorised JavaScript origin and
+# http://localhost:5173/api/auth/callback/google as a redirect URI in your OAuth client.
+GOOGLE_CLIENT_ID=""
+GOOGLE_CLIENT_SECRET=""
+OWNER_EMAIL=""

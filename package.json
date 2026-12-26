@@ -1,0 +1,63 @@
+{
+	"name": "kept",
+	"private": true,
+	"version": "0.0.1",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "npm run build && wrangler dev --port 4173",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "wrangler types --strict-vars=false && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"gen": "wrangler types --strict-vars=false",
+		"test:unit": "vitest",
+		"test": "npm run test:unit -- --run",
+		"lint": "prettier --check .",
+		"format": "prettier --write .",
+		"db:generate": "drizzle-kit generate",
+		"db:studio": "drizzle-kit studio",
+		"db:migrate:local": "wrangler d1 migrations apply kept --local",
+		"db:migrate:remote": "npm run deploy:config && wrangler d1 migrations apply kept --remote --config wrangler.deploy.jsonc",
+		"deploy:config": "node --env-file-if-exists=.env scripts/deploy-config.js",
+		"deploy": "npm run deploy:config && npm run build && wrangler d1 migrations apply kept --remote --config wrangler.deploy.jsonc && wrangler deploy --config wrangler.deploy.jsonc",
+		"auth:schema": "auth generate --cwd scripts --config auth-schema.ts --output ../src/lib/server/db/auth-schema.ts --yes && drizzle-kit generate"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-cloudflare": "^8.0.0",
+		"@sveltejs/kit": "^3.0.0",
+		"@sveltejs/vite-plugin-svelte": "^7.2.0",
+		"@types/node": "^22",
+		"drizzle-kit": "^0.31.10",
+		"drizzle-orm": "^0.45.2",
+		"jsdom": "^29.1.1",
+		"prettier": "^3.8.3",
+		"prettier-plugin-svelte": "^4.1.0",
+		"svelte": "^5.57.1",
+		"svelte-check": "^4.6.0",
+		"typescript": "^6.0.3",
+		"vite": "^8.3.0",
+		"vitest": "^4.1.8",
+		"wrangler": "^4.97.0"
+	},
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"allowScripts": {
+		"esbuild@0.28.2": true,
+		"esbuild@0.25.12": true,
+		"esbuild@0.18.20": true,
+		"workerd@1.20261006.1": true
+	},
+	"overrides": {
+		"better-auth": {
+			"@sveltejs/kit": "$@sveltejs/kit"
+		}
+	},
+	"dependencies": {
+		"@better-auth/passkey": "^1.7.7",
+		"better-auth": "^1.7.7"
+	}
+}

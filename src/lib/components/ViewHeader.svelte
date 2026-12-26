@@ -1,0 +1,191 @@
+<script lang="ts">
+	import { focusOnMount } from '../focus';
+	import { fmtLong, fmtShort, isDate } from '../dates';
+	import { isBuiltin, projStats, VIEWS, type View } from '../model';
+	import { completeProject, data, deleteArea, deleteProject, patch } from '../store.svelte';
+	import { toast } from '../toast.svelte';
+	import { ui } from '../ui.svelte';
+	import AutoText from './AutoText.svelte';
+	import BoardTagHelper from './BoardTagHelper.svelte';
+	import Icon from './Icon.svelte';
+	import Pie from './Pie.svelte';
+	import ViewIcon from './ViewIcon.svelte';
+
+	let { view }: { view: View } = $props();
+	let arm = $state<'complete' | 'delete' | null>(null);
+	$effect(() => {
+		if (!arm) return;
+		const x = setTimeout(() => (arm = null), 3500);
+		return () => clearTimeout(x);
+	});
+	const rect = (e: MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
+	/** Leaves the page of something just deleted; Undo restores it and returns to its page. */
+	function leaveDeleted(msg: string, undo: () => void) {
+		const page = $state.snapshot(view) as View;
+		ui.go({ type: 'today' });
+		toast(msg, {
+			label: 'Undo',
+			fn: () => {
+				undo();
+				ui.go(page);
+			}
+		});
+	}
+	const blurOnEnter = (e: KeyboardEvent) => {
+		if (e.key === 'Enter' || e.key === 'Escape') (e.currentTarget as HTMLElement).blur();
+	};
+</script>
+
+{#if isBuiltin(view)}
+	<div class="vh">
+		<ViewIcon v={view.type} cls="lg" />
+		<h1>{VIEWS[view.type].title}</h1>
+	</div>
+	{#if view.type === 'today'}<div class="vh-sub">{fmtLong(ui.td)}</div>{/if}
+	{#if view.type === 'upcoming'}<div class="vh-sub">Scheduled to-dos and deadlines ahead</div>{/if}
+	{#if view.type === 'notes'}<div class="vh-sub">
+			Things to keep. Notes never get checked off.
+		</div>{/if}
+{:else if view.type === 'tag'}
+	<div class="vh">
+		<span class="accent"><Icon n="tag" cls="lg" /></span>
+		<h1>{view.tag}</h1>
+	</div>
+{:else if view.type === 'project' && data.projects[view.id]}
+	{@const id = view.id}
+	{@const p = data.projects[id]}
+	{@const st = projStats(data, id)}
+	{@const area = p.areaId ? data.areas[p.areaId] : undefined}
+	<div class="vh">
+		<span class="pie-wrap"><Pie pid={id} size={24} /></span>
+		<input
+			id="proj-title"
+			class="title-input"
+			placeholder="New Project"
+			value={p.title}
+			{@attach focusOnMount(!p.title)}
+			oninput={(e) => patch('projects', id, { title: e.currentTarget.value }, 500)}
+			onkeydown={blurOnEnter}
+		/>
+	</div>
+	<div class="vh-notes">
+		<AutoText
+			id="proj-notes"
+			class="notes"
+			placeholder="Notes"
+			value={p.notes}
+			oninput={(e) => patch('projects', id, { notes: e.currentTarget.value }, 700)}
+		/>
+	</div>
+	<div class="vh-actions">
+		{#if p.status !== 'open'}
+			<button
+				class="pill on"
+				onclick={() => patch('projects', id, { status: 'open', completedAt: null })}
+				><Icon n="undo" cls="sm" />Reopen project</button
+			>
+		{:else}
+			<button
+				class="pill"
+				class:warn={arm === 'complete'}
+				onclick={() => {
+					if (st.open && arm !== 'complete') return (arm = 'complete');
+					completeProject(id);
+					toast(`Completed “${p.title || 'New Project'}”`);
+					arm = null;
+				}}
+				><Icon n="check" cls="sm" />{arm === 'complete'
+					? `Also complete ${st.open} open to-do${st.open === 1 ? '' : 's'}?`
+					: 'Complete project'}</button
+			>
+		{/if}
+		<button
+			class="pill"
+			class:warn={isDate(p.deadline)}
+			onclick={(e) => (ui.pop = { type: 'deadline', project: id, rect: rect(e) })}
+		>
+			<Icon n="flag" cls="sm" />{isDate(p.deadline)
+				? 'Deadline: ' + fmtShort(p.deadline)
+				: 'Deadline'}
+		</button>
+		<button class="pill" onclick={() => ui.newNote()}><Icon n="note" cls="sm" />New note</button>
+		<button
+			class="pill"
+			onclick={(e) => (ui.pop = { type: 'projArea', project: id, rect: rect(e) })}
+		>
+			<Icon n="area" cls="sm" />{area ? area.title || 'New Area' : 'No area'}
+		</button>
+		<button
+			class="pill"
+			class:warn={arm === 'delete'}
+			onclick={() => {
+				if (arm !== 'delete') return (arm = 'delete');
+				const { count: n, undo } = deleteProject(id);
+				leaveDeleted(`Deleted project and ${n} item${n === 1 ? '' : 's'}`, undo);
+			}}
+			><Icon n="trash" cls="sm" />{arm === 'delete'
+				? 'Click again to delete project with its to-dos and notes'
+				: 'Delete'}</button
+		>
+		<div class="viewswitch" role="group" aria-label="Show as">
+			<button
+				class:on={p.view !== 'board'}
+				aria-pressed={p.view !== 'board'}
+				onclick={() => patch('projects', id, { view: 'list' })}
+				><Icon n="list" cls="sm" />List</button
+			>
+			<button
+				class:on={p.view === 'board'}
+				aria-pressed={p.view === 'board'}
+				onclick={() => patch('projects', id, { view: 'board' })}
+				><Icon n="board" cls="sm" />Board</button
+			>
+		</div>
+	</div>
+	{#if p.view === 'board'}<BoardTagHelper projectId={id} />{/if}
+{:else if view.type === 'area' && data.areas[view.id]}
+	{@const id = view.id}
+	{@const a = data.areas[id]}
+	<div class="vh">
+		<span class="accent"><Icon n="area" cls="lg" /></span>
+		<input
+			id="area-title"
+			class="title-input"
+			placeholder="New Area"
+			value={a.title}
+			{@attach focusOnMount(!a.title)}
+			oninput={(e) => patch('areas', id, { title: e.currentTarget.value }, 500)}
+			onkeydown={blurOnEnter}
+		/>
+	</div>
+	<div class="vh-actions">
+		<button class="pill" onclick={() => ui.newProject(id)}
+			><Icon n="plus" cls="sm" />New project here</button
+		>
+		<button class="pill" onclick={() => ui.newNote()}><Icon n="note" cls="sm" />New note</button>
+		<button
+			class="pill"
+			class:warn={arm === 'delete'}
+			onclick={() => {
+				if (arm !== 'delete') return (arm = 'delete');
+				const { undo } = deleteArea(id);
+				leaveDeleted('Area deleted. Its projects and to-dos were kept.', undo);
+			}}
+			><Icon n="trash" cls="sm" />{arm === 'delete'
+				? 'Click again to delete area'
+				: 'Delete area'}</button
+		>
+	</div>
+{/if}
+
+<style>
+	.accent {
+		color: var(--accent);
+		display: inline-flex;
+	}
+	.pie-wrap {
+		width: 28px;
+		display: grid;
+		place-items: center;
+	}
+</style>

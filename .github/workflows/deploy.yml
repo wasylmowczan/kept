@@ -1,0 +1,43 @@
+# On every push to main: test, build, apply D1 migrations, deploy the Worker.
+# Off by default, so a fork never tries to deploy. To turn it on, add the repository variable
+# DEPLOY_ENABLED = true and the secrets used below (see README → Deploy).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deploys at once; a newer push waits for the running one to finish.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_DATABASE_ID: ${{ secrets.CLOUDFLARE_DATABASE_ID }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+          ALLOWED_EMAILS: ${{ secrets.ALLOWED_EMAILS }}
+          # Logs of a public repo are public. Wrangler normally lists the settings above, shortened, so
+          # GitHub doesn't recognise and hide them. Show warnings and errors only.
+          WRANGLER_LOG: warn

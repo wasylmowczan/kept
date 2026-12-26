@@ -1,0 +1,35 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "kept",
+	"compatibility_date": "2026-10-12",
+	"compatibility_flags": ["nodejs_als"],
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare"
+	},
+	"workers_dev": true,
+	// Preview URLs are off so the app is only reachable at one address.
+	"preview_urls": false,
+	"observability": { "enabled": true },
+	// Values that start with YOUR_ are placeholders. Replace them here, or leave them and set them in .env
+	// or as GitHub Actions secrets: see README → Deploy.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "kept",
+			"database_id": "YOUR_D1_DATABASE_ID",
+			"migrations_dir": "drizzle"
+		}
+	],
+	"vars": {
+		// Public. From Google Cloud console → APIs & Services → Credentials → your OAuth client.
+		"GOOGLE_CLIENT_ID": "YOUR_GOOGLE_CLIENT_ID",
+		// Your Google email. Always allowed to sign up.
+		"OWNER_EMAIL": "YOUR_EMAIL",
+		// Comma-separated. Only these Google accounts (plus OWNER_EMAIL) can sign up.
+		// Empty means ANYONE with a Google account can. To keep it to yourself, repeat your own email.
+		"ALLOWED_EMAILS": ""
+	}
+	// Secrets (not in this file): BETTER_AUTH_SECRET and GOOGLE_CLIENT_SECRET, set with `npx wrangler secret put`.
+}

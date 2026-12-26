@@ -1,0 +1,629 @@
+/*
+ * Apple-style theme, layered on top of app.css.
+ * To go back to the original look, swap the import in src/routes/+layout.svelte:
+ *   import '../theme-apple.css'  →  import '../theme-classic.css'
+ *
+ * System font (San Francisco on Apple devices), Apple system colours, hairline separators,
+ * frosted bars and popovers, round checkboxes, large titles, inset grouped lists and
+ * slide-up sheets on phones.
+ */
+:root {
+	--bg: #ffffff;
+	--side: #f5f5f7;
+	--card: #ffffff;
+	--fg: #1d1d1f;
+	--muted: #6e6e73;
+	--faint: #aeaeb2;
+	--line: rgba(60, 60, 67, 0.18);
+	--hover: rgba(120, 120, 128, 0.12);
+	--sel: rgba(0, 122, 255, 0.13);
+	--side-sel: rgba(0, 0, 0, 0.075);
+	--fill: rgba(118, 118, 128, 0.12);
+	--grouped: #f2f2f7;
+	--glass: rgba(255, 255, 255, 0.72);
+	--glass-pop: rgba(252, 252, 254, 0.82);
+	--accent: #007aff;
+	--accent-ink: #ffffff;
+	--c-inbox: #007aff;
+	--c-today: #f5b400;
+	--c-up: #ff3b30;
+	--c-any: #30b0c7;
+	--c-some: #a2845e;
+	--c-log: #34c759;
+	--c-notes: #ff9500;
+	--c-eve: #5856d6;
+	--danger: #ff3b30;
+	--scrim: rgba(0, 0, 0, 0.22);
+	--shadow: 0 12px 32px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+	--shadow-card:
+		0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+	--f-ui:
+		-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, 'Segoe UI',
+		Roboto, sans-serif;
+	--f-display:
+		-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', system-ui, 'Segoe UI',
+		Roboto, sans-serif;
+	--f-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+	--spring: cubic-bezier(0.32, 0.72, 0, 1);
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--bg: #1c1c1e;
+		--side: #232325;
+		--card: #2c2c2e;
+		--fg: #f5f5f7;
+		--muted: #98989d;
+		--faint: #636366;
+		--line: rgba(84, 84, 88, 0.6);
+		--hover: rgba(120, 120, 128, 0.24);
+		--sel: rgba(10, 132, 255, 0.3);
+		--side-sel: rgba(255, 255, 255, 0.1);
+		--fill: rgba(118, 118, 128, 0.24);
+		--grouped: #000000;
+		--glass: rgba(28, 28, 30, 0.72);
+		--glass-pop: rgba(44, 44, 46, 0.8);
+		--accent: #0a84ff;
+		--accent-ink: #ffffff;
+		--c-inbox: #0a84ff;
+		--c-today: #ffd60a;
+		--c-up: #ff453a;
+		--c-any: #40c8e0;
+		--c-some: #ac8e68;
+		--c-log: #30d158;
+		--c-notes: #ff9f0a;
+		--c-eve: #5e5ce6;
+		--danger: #ff453a;
+		--scrim: rgba(0, 0, 0, 0.5);
+		--shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+		--shadow-card: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+		color-scheme: dark;
+	}
+}
+:root[data-theme='dark'] {
+	--bg: #1c1c1e;
+	--side: #232325;
+	--card: #2c2c2e;
+	--fg: #f5f5f7;
+	--muted: #98989d;
+	--faint: #636366;
+	--line: rgba(84, 84, 88, 0.6);
+	--hover: rgba(120, 120, 128, 0.24);
+	--sel: rgba(10, 132, 255, 0.3);
+	--side-sel: rgba(255, 255, 255, 0.1);
+	--fill: rgba(118, 118, 128, 0.24);
+	--grouped: #000000;
+	--glass: rgba(28, 28, 30, 0.72);
+	--glass-pop: rgba(44, 44, 46, 0.8);
+	--accent: #0a84ff;
+	--accent-ink: #ffffff;
+	--c-inbox: #0a84ff;
+	--c-today: #ffd60a;
+	--c-up: #ff453a;
+	--c-any: #40c8e0;
+	--c-some: #ac8e68;
+	--c-log: #30d158;
+	--c-notes: #ff9f0a;
+	--c-eve: #5e5ce6;
+	--danger: #ff453a;
+	--scrim: rgba(0, 0, 0, 0.5);
+	--shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+	--shadow-card: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+	color-scheme: dark;
+}
+
+body {
+	letter-spacing: -0.012em;
+	-moz-osx-font-smoothing: grayscale;
+}
+:focus-visible {
+	outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+	outline-offset: 1px;
+	border-radius: 8px;
+}
+
+/* ---------- sidebar ---------- */
+.side {
+	border-right: 0.5px solid var(--line);
+}
+.brand {
+	font-size: 19px;
+	letter-spacing: -0.02em;
+}
+.brand-mark {
+	border-radius: 6px;
+	background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent));
+}
+.nav-item {
+	font-weight: 400;
+	font-size: 14px;
+	padding: 5px 10px;
+	border-radius: 7px;
+}
+.nav-item.active {
+	background: var(--side-sel);
+	font-weight: 500;
+}
+.nav-item.area {
+	font-weight: 600;
+}
+.nav-item .cnt {
+	color: var(--faint);
+}
+.nav-item .cnt.due {
+	background: var(--danger);
+	color: #fff;
+}
+.side-foot {
+	border-top: 0.5px solid var(--line);
+}
+
+/* ---------- frosted top bar: content scrolls underneath ---------- */
+.main {
+	position: relative;
+}
+.topbar {
+	position: absolute;
+	inset: 0 0 auto 0;
+	z-index: 10;
+	background: var(--glass);
+	-webkit-backdrop-filter: saturate(180%) blur(20px);
+	backdrop-filter: saturate(180%) blur(20px);
+	border-bottom: 0.5px solid var(--line);
+	padding: 8px 14px;
+}
+.scroll {
+	padding-top: 52px;
+}
+.icon-btn {
+	border-radius: 8px;
+	color: var(--accent);
+}
+.icon-btn:hover {
+	color: var(--accent);
+}
+.tools .icon-btn,
+.cal-h .icon-btn {
+	color: var(--muted);
+}
+
+/* ---------- large titles ---------- */
+.vh h1,
+.vh .title-input {
+	font-size: 34px;
+	font-weight: 700;
+	letter-spacing: -0.022em;
+}
+.vh-sub {
+	font-size: 15px;
+}
+
+/* ---------- capsule buttons, tags ---------- */
+.pill {
+	border: 0;
+	background: var(--fill);
+	color: var(--fg);
+	padding: 5px 12px;
+}
+.pill:hover {
+	background: color-mix(in srgb, var(--fill) 100%, var(--fg) 6%);
+}
+.pill.warn {
+	background: color-mix(in srgb, var(--danger) 13%, transparent);
+	color: var(--danger);
+}
+.pill.on {
+	background: color-mix(in srgb, var(--accent) 14%, transparent);
+	color: var(--accent);
+}
+.tagchip {
+	background: var(--fill);
+	color: var(--fg);
+	padding: 3px 10px;
+}
+.mini-tag {
+	background: var(--fill);
+}
+.btn {
+	border: 0;
+	background: var(--fill);
+	border-radius: 10px;
+	padding: 7px 14px;
+	font-weight: 600;
+}
+.btn.primary {
+	background: var(--accent);
+	color: #fff;
+}
+.btn.primary:hover {
+	background: color-mix(in srgb, var(--accent) 88%, #000);
+}
+.btn.ghost {
+	background: var(--fill);
+}
+kbd {
+	font-family: var(--f-ui);
+	background: var(--fill);
+	border: 0;
+	border-radius: 6px;
+	padding: 2px 7px;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+/* ---------- lists ---------- */
+.sec-h {
+	border-bottom: 0.5px solid var(--line);
+	font-size: 15px;
+}
+.sec-h .daynum {
+	font-size: 28px;
+}
+.row {
+	border-radius: 10px;
+	padding-block: 6px;
+}
+.check {
+	width: 20px;
+	height: 20px;
+	margin-top: 1px;
+	border-radius: 50%;
+	border: 1.5px solid var(--faint);
+	transition:
+		background 0.18s var(--spring),
+		border-color 0.18s,
+		transform 0.18s var(--spring);
+}
+.note-ic {
+	width: 20px;
+	height: 20px;
+	margin-top: 1px;
+}
+.check:active {
+	transform: scale(0.82);
+}
+.check.done:not(:active) {
+	transition:
+		background 0.18s var(--spring),
+		border-color 0.18s,
+		transform 0.35s cubic-bezier(0.34, 1.7, 0.64, 1);
+}
+.check svg {
+	width: 11px;
+	height: 11px;
+	stroke-width: 3.2;
+}
+.check.done {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+.cl-item .check {
+	width: 17px;
+	height: 17px;
+}
+.whenchip {
+	background: var(--fill);
+	border-radius: 6px;
+}
+.cl,
+.cl-item,
+.help-row,
+.find-in {
+	border-color: var(--line);
+	border-width: 0.5px;
+}
+
+/* ---------- the open to-do ---------- */
+.card {
+	border-radius: 14px;
+}
+.card::before {
+	box-shadow: var(--shadow-card);
+}
+.chip {
+	background: var(--fill);
+	border-radius: 8px;
+}
+
+.fab {
+	width: 54px;
+	height: 54px;
+	box-shadow:
+		0 8px 22px color-mix(in srgb, var(--accent) 38%, transparent),
+		0 1px 3px rgba(0, 0, 0, 0.15);
+	transition: transform 0.25s var(--spring);
+}
+.fab:active {
+	transform: scale(0.92);
+}
+
+/* ---------- frosted popovers and dialogs ---------- */
+.pop,
+.modal {
+	background: var(--glass-pop);
+	-webkit-backdrop-filter: saturate(180%) blur(28px);
+	backdrop-filter: saturate(180%) blur(28px);
+	border: 0;
+	box-shadow: var(--shadow);
+}
+.pop {
+	border-radius: 14px;
+	transform-origin: top left;
+	animation: pop-in 0.22s var(--spring);
+}
+@keyframes pop-in {
+	from {
+		transform: scale(0.96);
+	}
+}
+.modal {
+	border-radius: 16px;
+	animation: pop-in 0.26s var(--spring);
+	transform-origin: top center;
+}
+.pop h4 {
+	letter-spacing: 0.02em;
+}
+.pop-input {
+	border: 0;
+	background: var(--fill);
+	border-radius: 10px;
+	padding: 8px 12px;
+	font-size: 15px;
+}
+.pop-input:focus {
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.opt {
+	border-radius: 8px;
+	font-weight: 400;
+}
+.opt.cur {
+	font-weight: 600;
+}
+.pop-sep {
+	height: 0.5px;
+}
+.cal-d {
+	border-radius: 50%;
+	width: 34px;
+	height: 34px;
+	margin: 0 auto;
+	font-size: 14px;
+}
+.cal-d.td {
+	color: var(--c-up);
+}
+.cal-d.sel {
+	background: var(--accent);
+	color: #fff;
+}
+.cal-d.td.sel {
+	background: var(--c-up);
+}
+/* iOS-style segmented control */
+.seg {
+	flex-wrap: nowrap;
+	gap: 0;
+	padding: 2px;
+	background: var(--fill);
+	border-radius: 9px;
+}
+.seg button {
+	flex: 1;
+	border: 0;
+	border-radius: 7px;
+	padding: 5px 6px;
+	font-size: 13px;
+	transition: background 0.2s var(--spring);
+}
+.seg button.on {
+	background: var(--card);
+	color: var(--fg);
+	box-shadow:
+		0 3px 8px rgba(0, 0, 0, 0.12),
+		0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+.rep-every input {
+	border: 0;
+	background: var(--fill);
+	border-radius: 8px;
+}
+
+.toast {
+	background: rgba(30, 30, 32, 0.86);
+	color: #fff;
+	-webkit-backdrop-filter: saturate(180%) blur(20px);
+	backdrop-filter: saturate(180%) blur(20px);
+	border-radius: 14px;
+	padding: 10px 16px;
+	animation: toast-in 0.35s var(--spring);
+}
+.toast button {
+	color: #64d2ff;
+	text-decoration: none;
+}
+@keyframes toast-in {
+	from {
+		transform: translateY(16px) scale(0.96);
+		opacity: 0;
+	}
+}
+
+/* ---------- phones: inset grouped lists and slide-up sheets ---------- */
+@media (max-width: 760px) {
+	body,
+	.main,
+	.scroll {
+		background: var(--grouped);
+	}
+	.vh h1,
+	.vh .title-input {
+		font-size: 32px;
+	}
+	.side {
+		background: var(--grouped);
+	}
+	.nav-item {
+		font-size: 16px;
+		padding: 9px 12px;
+		border-radius: 10px;
+	}
+
+	.section {
+		margin-top: 22px;
+	}
+	.sec-h {
+		border-bottom: 0;
+		padding: 0 16px 6px;
+		font-size: 13px;
+		font-weight: 400;
+		color: var(--muted);
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
+	}
+	.sec-h .daynum {
+		font-size: 20px;
+		color: var(--fg);
+	}
+	.sec-h.eve {
+		color: var(--c-eve);
+	}
+	.list {
+		border-radius: 12px;
+		min-height: 0;
+	}
+	.list::before {
+		background: var(--card);
+	}
+	/* Somewhere to drop while dragging. */
+	body.dragging .list:empty {
+		display: block;
+		min-height: 12px;
+	}
+	.list:empty {
+		display: none;
+	}
+	.list > .row {
+		border-radius: 0;
+		padding: 11px 14px 11px 4px;
+		font-size: 17px;
+	}
+	.list > .row:first-child {
+		border-radius: 12px 12px 0 0;
+	}
+	.list > .row:last-child {
+		border-radius: 0 0 12px 12px;
+	}
+	.list > .row:only-child {
+		border-radius: 12px;
+	}
+	.list > .row + .row::before,
+	.list > .card + .row::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: 54px;
+		right: 0;
+		height: 0.5px;
+		background: var(--line);
+	}
+	.list > .row:hover {
+		background: transparent;
+	}
+	.list > .row.sel {
+		background: var(--sel);
+	}
+	.check {
+		width: 22px;
+		height: 22px;
+		margin-top: 0;
+	}
+	.list > .card {
+		margin: 0;
+		border-radius: 12px;
+	}
+	.proj-list {
+		background: var(--card);
+		border-radius: 12px;
+		overflow: hidden;
+	}
+
+	/* bottom sheets with a grabber */
+	.pop.sheet {
+		border-radius: 14px 14px 0 0;
+		padding-top: 22px;
+		animation: sheet-up 0.42s var(--spring);
+		transform-origin: bottom center;
+	}
+	.pop.sheet::before,
+	.modal::before {
+		content: '';
+		position: absolute;
+		top: 7px;
+		left: 50%;
+		width: 36px;
+		height: 5px;
+		margin-left: -18px;
+		border-radius: 3px;
+		background: var(--faint);
+		opacity: 0.6;
+	}
+	.modal-layer {
+		align-items: flex-end;
+		padding: 0;
+	}
+	.modal {
+		position: relative;
+		width: 100%;
+		max-height: 88vh;
+		border-radius: 14px 14px 0 0;
+		padding-top: 14px;
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+		animation: sheet-up 0.42s var(--spring);
+	}
+	@keyframes sheet-up {
+		from {
+			transform: translateY(100%);
+		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.pop,
+	.pop.sheet,
+	.modal,
+	.toast {
+		animation: none;
+	}
+}
+
+/* Drag handles stay usable on touch screens but recede. */
+@media (pointer: coarse) {
+	.grip {
+		opacity: 0.3;
+	}
+}
+
+/* Board: keep cards as cards on phones (overrides the inset-list styling above). */
+.col::before {
+	background: var(--fill);
+}
+@media (max-width: 760px) {
+	.board .list::before {
+		display: none;
+	}
+	.board .list:empty {
+		display: flex;
+	}
+	.board .list > .row,
+	.board .list > .row:first-child,
+	.board .list > .row:last-child {
+		border-radius: 10px;
+		padding: 10px 10px 10px 0;
+		font-size: 16px;
+	}
+	.board .list > .row::before {
+		display: none;
+	}
+}
