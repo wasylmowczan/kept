@@ -28,6 +28,7 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 
 - **Lists:** Inbox, Today with This Evening, Upcoming, Anytime, Someday and Logbook.
 - **Projects and areas**, with each project shown as a list or as a board with an In Progress column.
+- **Headings** to group the to-dos in a project. Drag one to move it with everything under it, or archive it when that part is done.
 - **Notes** for things to keep rather than do.
 - **To-dos** with notes, checklists, tags, deadlines and repeats.
 - **Markdown in notes:** headings, bold, lists, tasks, code and more are styled as you leave the field, and links can be clicked.
@@ -43,11 +44,11 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 
 ## Built with
 
-| Piece                                                     | What it does                                                         |
-| --------------------------------------------------------- | -------------------------------------------------------------------- |
-| **SvelteKit 3 + Svelte 5** on **Workers** (static assets) | The app shell, client-side UI and a small JSON API                   |
-| **D1** (SQLite) via **Drizzle ORM**                       | Stores to-dos, projects and areas, one row per item, per user        |
-| **Better Auth**                                           | Accounts: sign up with Google, then sign in with Google or a passkey |
+| Piece                                                     | What it does                                                            |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **SvelteKit 3 + Svelte 5** on **Workers** (static assets) | The app shell, client-side UI and a small JSON API                      |
+| **D1** (SQLite) via **Drizzle ORM**                       | Stores to-dos, projects, areas and headings, one row per item, per user |
+| **Better Auth**                                           | Accounts: sign up with Google, then sign in with Google or a passkey    |
 
 ## What you need
 
@@ -198,7 +199,7 @@ src/
     api/trash/+server.ts   GET what was deleted, DELETE to empty the Trash
     api/settings/…         PUT the time zone
     api/connections/…      GET the connected assistants, DELETE to disconnect one
-    api/[kind]/[id]/…      PUT upsert, DELETE soft delete (kind = todos | projects | areas; notes are todos with type 'note')
+    api/[kind]/[id]/…      PUT upsert, DELETE soft delete (kind = todos | projects | areas | headings; notes are todos with type 'note')
   lib/
     types.ts               Shared document types
     dates.ts               Date helpers + natural-language parser ("next fri", "24.12", "in 3 days")
@@ -207,7 +208,7 @@ src/
     model.ts               Pure rules: which list a to-do belongs to, grouping, repeats
     store.svelte.ts        Reactive data, write queue, sync engine, actions
     ui.svelte.ts           View state, selection, keyboard shortcuts
-    drag.ts                Drag to-dos, projects, areas, checklist items and the + button
+    drag.ts                Drag to-dos, headings, projects, areas, checklist items and the + button
     swipe.ts               Trackpad and touch swipes: When, Move, hide or show the sidebar
     motion.ts              Animates layout changes from the old positions to the new ones
     auth-client.ts         Better Auth browser client
@@ -218,7 +219,7 @@ src/
       mcp.ts               The MCP server at /mcp: its tools and who may use them
       connections.ts       The assistants a person has connected
       validate.ts          Request body validation
-      db/schema.ts         Drizzle schema (to-dos, projects, areas)
+      db/schema.ts         Drizzle schema (to-dos, projects, areas, headings)
       db/auth-schema.ts    Drizzle schema for Better Auth (generated)
       db/index.ts          Queries
 e2e/                       Browser tests (Playwright)
@@ -261,7 +262,7 @@ They start their own server on port 4174 with an empty database in a temporary f
 
 ## Keyboard shortcuts
 
-`N` new to-do · `⇧N` new note · `/` or `⌘K` Quick Find · `Enter` open · `Esc` close · `↑↓`/`J K` select · `⇧↑↓`, `⌘`-click or `⇧`-click select several · `⌘A` select all · `⌥↑↓` reorder (also a focused project or area in the sidebar) · `X` complete · `T` Today · `E` This Evening · `O` Someday · `S` When… · `D` Deadline… · `M` Move… · `#` tags · `⌫` delete · `⌘Z` undo the last change · `⌘B`/`⌘I` bold or italic in notes · `1–7` switch list · `?` all shortcuts.
+`N` new to-do · `⇧N` new note · `H` new heading in a project · `/` or `⌘K` Quick Find · `Enter` open · `Esc` close · `↑↓`/`J K` select · `⇧↑↓`, `⌘`-click or `⇧`-click select several · `⌘A` select all · `⌥↑↓` reorder (also a focused heading, or a project or area in the sidebar) · `X` complete · `T` Today · `E` This Evening · `O` Someday · `S` When… · `D` Deadline… · `M` Move… · `#` tags · `⌫` delete · `⌘Z` undo the last change · `⌘B`/`⌘I` bold or italic in notes · `1–7` switch list · `?` all shortcuts.
 
 ## Contributing
 

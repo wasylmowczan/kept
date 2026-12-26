@@ -59,7 +59,9 @@
 		if (!armed) return void (armed = true);
 		armed = false;
 		emptying = true;
-		const times = [...res.todos, ...res.projects, ...res.areas].map((r) => r.updatedAt);
+		const times = [...res.todos, ...res.projects, ...res.areas, ...res.headings].map(
+			(r) => r.updatedAt
+		);
 		try {
 			const r = await fetch(`/api/trash?upTo=${Math.max(...times)}`, { method: 'DELETE' });
 			if (!r.ok) throw new Error(`HTTP ${r.status}`);

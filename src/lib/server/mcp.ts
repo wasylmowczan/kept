@@ -11,6 +11,7 @@ import {
 	buildView,
 	byOrder,
 	complete,
+	headingOf,
 	homeFields,
 	homeLabel,
 	isNote,
@@ -54,7 +55,8 @@ async function load(db: Db, userId: string): Promise<Snapshot> {
 		data: {
 			todos: Object.fromEntries(rows.todos.map((r) => [r.id, docOf<'todos'>(r)])),
 			projects: Object.fromEntries(rows.projects.map((r) => [r.id, docOf<'projects'>(r)])),
-			areas: Object.fromEntries(rows.areas.map((r) => [r.id, docOf<'areas'>(r)]))
+			areas: Object.fromEntries(rows.areas.map((r) => [r.id, docOf<'areas'>(r)])),
+			headings: Object.fromEntries(rows.headings.map((r) => [r.id, docOf<'headings'>(r)]))
 		},
 		versions: new Map(rows.todos.map((r) => [r.id, r.updatedAt])),
 		timeZone,
@@ -84,6 +86,7 @@ function brief(s: Snapshot, t: T) {
 		evening: t.evening,
 		deadline: t.deadline,
 		list: t.inbox && !t.when ? 'Inbox' : homeLabel(s.data, t),
+		heading: s.data.headings[headingOf(s.data, t) ?? '']?.title,
 		tags: t.tags,
 		status: isOpen(t) ? null : t.status,
 		completed_on: completedOn(s, t.completedAt),
@@ -287,6 +290,8 @@ function edited(s: Snapshot, t: Todo, e: Edit): Todo {
 				home && (home.type === 'project' ? { projectId: home.id } : { areaId: home.id })
 			)
 		);
+		// Naming the project it is already in is no reason to take it from under its heading.
+		if (next.projectId === t.projectId) next.headingId = t.headingId;
 	}
 	if (e.when !== undefined) Object.assign(next, whenFields(parseWhen(e.when, s.today)));
 	if (e.deadline !== undefined) next.deadline = parseDeadline(e.deadline, s.today);

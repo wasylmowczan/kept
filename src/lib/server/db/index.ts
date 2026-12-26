@@ -4,8 +4,18 @@ import * as appSchema from './schema';
 import * as authSchema from './auth-schema';
 
 const schema = { ...appSchema, ...authSchema };
-import { areas, projects, settings, todos } from './schema';
-import type { Area, Kind, Project, SyncResponse, SyncRow, Todo, TrashResponse } from '../../types';
+import { areas, headings, projects, settings, todos } from './schema';
+import type {
+	Area,
+	DocMap,
+	Heading,
+	Kind,
+	Project,
+	SyncResponse,
+	SyncRow,
+	Todo,
+	TrashResponse
+} from '../../types';
 
 export const getDb = (d1: D1Database) => drizzle(d1, { schema });
 export type Db = ReturnType<typeof getDb>;
@@ -18,6 +28,8 @@ const CURSOR_SLACK = 5_000;
 type TodoRow = typeof todos.$inferSelect;
 type ProjectRow = typeof projects.$inferSelect;
 type AreaRow = typeof areas.$inferSelect;
+type HeadingRow = typeof headings.$inferSelect;
+type Table = typeof todos | typeof projects | typeof areas | typeof headings;
 
 const todoOut = (r: TodoRow): SyncRow<'todos'> => ({
 	id: r.id,
@@ -29,6 +41,7 @@ const todoOut = (r: TodoRow): SyncRow<'todos'> => ({
 	deadline: r.deadline,
 	projectId: r.projectId,
 	areaId: r.areaId,
+	headingId: r.headingId,
 	inbox: r.inbox,
 	tags: r.tags ?? [],
 	checklist: r.checklist ?? [],
@@ -65,18 +78,29 @@ const areaOut = (r: AreaRow): SyncRow<'areas'> => ({
 	updatedAt: r.updatedAt,
 	deleted: r.deleted
 });
+const headingOut = (r: HeadingRow): SyncRow<'headings'> => ({
+	id: r.id,
+	title: r.title,
+	projectId: r.projectId,
+	order: r.sortOrder,
+	createdAt: r.createdAt,
+	archivedAt: r.archivedAt,
+	updatedAt: r.updatedAt,
+	deleted: r.deleted
+});
 
 export async function sync(db: Db, userId: string, since: number): Promise<SyncResponse> {
 	const now = Date.now();
 	const full = !since || since < now - TOMBSTONE_TTL;
-	const filter = <T extends typeof todos | typeof projects | typeof areas>(t: T) =>
+	const filter = <T extends Table>(t: T) =>
 		full
 			? and(eq(t.userId, userId), eq(t.deleted, false))
 			: and(eq(t.userId, userId), gt(t.updatedAt, since));
-	const [t, p, a] = await db.batch([
+	const [t, p, a, h] = await db.batch([
 		db.select().from(todos).where(filter(todos)),
 		db.select().from(projects).where(filter(projects)),
-		db.select().from(areas).where(filter(areas))
+		db.select().from(areas).where(filter(areas)),
+		db.select().from(headings).where(filter(headings))
 	]);
 	return {
 		userId,
@@ -84,7 +108,8 @@ export async function sync(db: Db, userId: string, since: number): Promise<SyncR
 		full,
 		todos: t.map(todoOut),
 		projects: p.map(projectOut),
-		areas: a.map(areaOut)
+		areas: a.map(areaOut),
+		headings: h.map(headingOut)
 	};
 }
 
@@ -97,6 +122,7 @@ const todoIn = (d: Todo, updatedAt: number) => ({
 	deadline: d.deadline,
 	projectId: d.projectId,
 	areaId: d.areaId,
+	headingId: d.headingId,
 	inbox: d.inbox,
 	tags: d.tags,
 	checklist: d.checklist,
@@ -117,7 +143,7 @@ export async function upsert(
 	userId: string,
 	kind: Kind,
 	id: string,
-	doc: Todo | Project | Area
+	doc: DocMap[Kind]
 ): Promise<number> {
 	const updatedAt = Date.now();
 	const key = { userId, id, updatedAt, deleted: false };
@@ -147,6 +173,21 @@ export async function upsert(
 			.insert(projects)
 			.values({ ...row, ...key })
 			.onConflictDoUpdate({ target: [projects.userId, projects.id], set: row });
+	} else if (kind === 'headings') {
+		const d = doc as Heading;
+		const row = {
+			title: d.title,
+			projectId: d.projectId,
+			sortOrder: d.order,
+			createdAt: d.createdAt,
+			archivedAt: d.archivedAt,
+			updatedAt,
+			deleted: false
+		};
+		await db
+			.insert(headings)
+			.values({ ...row, ...key })
+			.onConflictDoUpdate({ target: [headings.userId, headings.id], set: row });
 	} else {
 		const d = doc as Area;
 		const row = {
@@ -211,7 +252,7 @@ export async function timeZoneOf(db: Db, userId: string): Promise<string> {
 	return row?.timeZone ?? 'UTC';
 }
 
-const TABLES = { todos, projects, areas };
+const TABLES = { todos, projects, areas, headings };
 
 export async function softDelete(db: Db, userId: string, kind: Kind, id: string): Promise<number> {
 	const t = TABLES[kind];
@@ -226,9 +267,9 @@ export async function softDelete(db: Db, userId: string, kind: Kind, id: string)
 /** What was deleted and can still be restored. Blank rows were emptied, or never had anything in them. */
 export async function trash(db: Db, userId: string): Promise<TrashResponse> {
 	const since = Date.now() - TOMBSTONE_TTL;
-	const gone = <T extends typeof todos | typeof projects | typeof areas>(t: T) =>
+	const gone = <T extends Table>(t: T) =>
 		and(eq(t.userId, userId), eq(t.deleted, true), gt(t.updatedAt, since));
-	const [t, p, a] = await db.batch([
+	const [t, p, a, h] = await db.batch([
 		db
 			.select()
 			.from(todos)
@@ -245,9 +286,19 @@ export async function trash(db: Db, userId: string): Promise<TrashResponse> {
 		db
 			.select()
 			.from(areas)
-			.where(and(gone(areas), ne(areas.title, '')))
+			.where(and(gone(areas), ne(areas.title, ''))),
+		db
+			.select()
+			.from(headings)
+			.where(and(gone(headings), ne(headings.title, '')))
 	]);
-	return { userId, todos: t.map(todoOut), projects: p.map(projectOut), areas: a.map(areaOut) };
+	return {
+		userId,
+		todos: t.map(todoOut),
+		projects: p.map(projectOut),
+		areas: a.map(areaOut),
+		headings: h.map(headingOut)
+	};
 }
 
 /**
@@ -255,12 +306,13 @@ export async function trash(db: Db, userId: string): Promise<TrashResponse> {
  * so devices that were offline still learn that these items are gone.
  */
 export async function emptyTrash(db: Db, userId: string, upTo: number) {
-	const gone = <T extends typeof todos | typeof projects | typeof areas>(t: T) =>
+	const gone = <T extends Table>(t: T) =>
 		and(eq(t.userId, userId), eq(t.deleted, true), lte(t.updatedAt, upTo));
 	await db.batch([
 		db.update(todos).set({ title: '', notes: '', tags: [], checklist: [] }).where(gone(todos)),
 		db.update(projects).set({ title: '', notes: '' }).where(gone(projects)),
-		db.update(areas).set({ title: '' }).where(gone(areas))
+		db.update(areas).set({ title: '' }).where(gone(areas)),
+		db.update(headings).set({ title: '' }).where(gone(headings))
 	]);
 }
 
@@ -278,6 +330,11 @@ export async function purgeTombstones(db: Db, userId: string) {
 			),
 		db
 			.delete(areas)
-			.where(and(eq(areas.userId, userId), eq(areas.deleted, true), lt(areas.updatedAt, before)))
+			.where(and(eq(areas.userId, userId), eq(areas.deleted, true), lt(areas.updatedAt, before))),
+		db
+			.delete(headings)
+			.where(
+				and(eq(headings.userId, userId), eq(headings.deleted, true), lt(headings.updatedAt, before))
+			)
 	]);
 }

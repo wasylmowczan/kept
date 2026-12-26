@@ -1296,6 +1296,24 @@ kbd {
 	isolation: isolate;
 	scale: 1.02;
 }
+.drag-lift.heading {
+	border-bottom-color: transparent;
+	border-radius: 10px;
+}
+.drag-lift.heading.up {
+	background: var(--card);
+	box-shadow: var(--shadow);
+	scale: 1.02;
+}
+.drag-lift.heading.over {
+	width: 200px !important;
+	padding-left: 14px !important;
+	transform: var(--aside);
+	scale: 0.92;
+}
+.drag-lift.heading .icon-btn {
+	visibility: hidden;
+}
 /* A little wider than the item, so its checkbox and handle don't touch the edges. */
 .drag-lift.cl-item.up::before {
 	content: '';

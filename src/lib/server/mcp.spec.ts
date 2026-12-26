@@ -123,7 +123,8 @@ beforeAll(async () => {
 afterAll(() => app?.dispose());
 beforeEach(async () => {
 	await settled();
-	for (const t of ['todos', 'projects', 'areas']) await app.db.prepare(`delete from ${t}`).run();
+	for (const t of ['todos', 'projects', 'areas', 'headings'])
+		await app.db.prepare(`delete from ${t}`).run();
 });
 
 describe('connecting', () => {
@@ -365,6 +366,21 @@ describe('reading', () => {
 			areas: [{ id: 'a1', title: 'Home' }],
 			tags: ['spade']
 		});
+	});
+
+	it('shows headings, and leaves a to-do under its heading unless it moves away', async () => {
+		await ann.put('projects/p1', { ...PROJECT_DEFAULTS, title: 'Trip' });
+		await ann.put('projects/p2', { ...PROJECT_DEFAULTS, title: 'House' });
+		await ann.put('headings/h', { title: 'Pack', projectId: 'p1' });
+		await ann.put('todos/a', todo({ title: 'Socks', projectId: 'p1', headingId: 'h' }));
+		expect((await anns.use('list_items', { list: 'Trip' })).groups).toMatchObject([
+			{ group: 'Pack', items: [{ title: 'Socks', heading: 'Pack' }] }
+		]);
+		expect(await anns.use('update_item', { id: 'a', list: 'Trip' })).toMatchObject({
+			heading: 'Pack'
+		});
+		expect(await anns.use('update_item', { id: 'a', list: 'House' })).not.toHaveProperty('heading');
+		expect((await ann.sync()).todos[0]).toMatchObject({ projectId: 'p2', headingId: null });
 	});
 
 	it('asks for an id when a name is not unique', async () => {

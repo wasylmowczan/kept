@@ -5,10 +5,10 @@
 // add a to-do at an exact spot.
 import { tick } from 'svelte';
 import { capture, itemId, itemsOf, play, reducedMotion, SPRING } from './motion';
-import { data, dropOn, moveArea, moveProject } from './store.svelte';
+import { data, dropOn, moveArea, moveHeading, moveHeadingTo, moveProject } from './store.svelte';
 import { toast } from './toast.svelte';
 import { reorderInto, ui } from './ui.svelte';
-import { isOpen, projectsIn, type BuiltinView } from './model';
+import { activeHeadings, isOpen, projectsIn, type BuiltinView } from './model';
 
 /** Things inside a row that keep their own click behaviour. */
 export const INTERACTIVE = 'button, input, textarea, select, a, label, [contenteditable]';
@@ -259,7 +259,7 @@ function lift(from: HTMLElement, x: number, y: number) {
 	const r = from.getBoundingClientRect();
 	const cs = getComputedStyle(from);
 	const el = from.cloneNode(true) as HTMLElement;
-	for (const k of ['id', 'scope', 'nodnd', 'flip', 'drop', 'project', 'area', 'slide'])
+	for (const k of ['id', 'scope', 'nodnd', 'flip', 'drop', 'project', 'area', 'heading', 'slide'])
 		delete el.dataset[k];
 	for (const x of [el, ...el.querySelectorAll('[id]')]) x.removeAttribute('id');
 	el.classList.add('drag-lift');
@@ -567,6 +567,105 @@ export function startAreaDrag(e: PointerEvent, id: string) {
 			void tick().then(() => {
 				play(GAP_MS);
 				land(held.el, `[data-area="${CSS.escape(id)}"]`);
+			});
+		}
+	});
+}
+
+/**
+ * Drag a heading in its project to reorder it, or onto another project in the sidebar. Its to-dos fold
+ * away meanwhile and come along.
+ */
+export function startHeadingDrag(e: PointerEvent, id: string) {
+	if (e.button !== 0 || !e.isPrimary || !data.headings[id]) return;
+	if ((e.target as HTMLElement).closest('.icon-btn')) return;
+	const bar = e.currentTarget as HTMLElement;
+	const own = bar.closest<HTMLElement>('.section');
+	const list = own?.parentElement;
+	if (!own || !list) return;
+	const { projectId } = data.headings[id];
+	const { clientX: sx, clientY: sy } = e;
+	const over = new Highlight('drop-over');
+	const headingId = (s: HTMLElement) =>
+		s.querySelector<HTMLElement>(':scope > [data-heading]')!.dataset.heading!;
+	/** The headings on screen, each with its to-dos. */
+	const all = () =>
+		[...list.querySelectorAll<HTMLElement>(':scope > .section')].filter((s) =>
+			s.querySelector(':scope > [data-heading]')
+		);
+	/** The first thing on the page after all headings. */
+	const end = () => {
+		let n = others.at(-1)?.nextElementSibling ?? own.nextElementSibling;
+		while (
+			n instanceof HTMLElement &&
+			(n === gap.el || n.style.display === 'none' || n.classList.contains('leaving'))
+		)
+			n = n.nextElementSibling;
+		return n as HTMLElement | null;
+	};
+	let held: ReturnType<typeof lift>;
+	let gap: Gap;
+	let others: HTMLElement[];
+	let home: HTMLElement | null;
+	let before: HTMLElement | null;
+	let target: HTMLElement | null = null;
+
+	track(e, {
+		hold: e.pointerType === 'touch',
+		begin() {
+			held = lift(bar, sx, sy);
+			const now = all();
+			home = before = now[now.indexOf(own) + 1] ?? null;
+			others = now.filter((s) => s !== own);
+			gap = new Gap(held.rect.height, parseFloat(getComputedStyle(own).marginTop) || 0);
+			capture();
+			list.insertBefore(gap.el, own);
+			own.style.display = 'none';
+			play(GAP_MS);
+			if (e.pointerType === 'touch') navigator.vibrate?.(10);
+		},
+		move(x, y) {
+			held.at(x, y);
+			target = dropAt(x, y, (t) => t.startsWith('project:') && t !== 'project:' + projectId);
+			over.set(target);
+			held.el.classList.toggle('over', !!target);
+			const r = list.getBoundingClientRect();
+			before = home;
+			if (!target && x > r.left - 60 && x < r.right + 60) {
+				const closed = gap.closed(list);
+				// Halfway past another heading, to-dos included, means after it.
+				before =
+					others.find((s) => {
+						const top = closed(r.top + s.offsetTop);
+						return y - held.dy < top + s.offsetHeight / 2;
+					}) ?? null;
+			}
+			gap.move({ list, before: before ?? end() });
+		},
+		end(drop) {
+			over.set(null);
+			capture({ skip: 'f:hd:' + id });
+			gap.el.remove();
+			own.style.display = '';
+			const into = drop ? target : null;
+			if (into) {
+				const pid = into.dataset.drop!.slice('project:'.length);
+				moveHeadingTo(id, pid);
+				toast(`Moved to ${data.projects[pid]?.title || 'New Project'}`);
+			} else if (drop && before !== home) {
+				// By id, as a tag filter can hide some of them.
+				const ids = activeHeadings(data, projectId)
+					.map((h) => h.id)
+					.filter((x) => x !== id);
+				const at = before
+					? ids.indexOf(headingId(before))
+					: ids.indexOf(headingId(others.at(-1)!)) + 1;
+				if (at >= 0) moveHeading(id, at);
+			}
+			void tick().then(() => {
+				play(GAP_MS);
+				if (into) flyInto(held.el, into);
+				else land(held.el, `[data-heading="${CSS.escape(id)}"]`);
 			});
 		}
 	});

@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AREA_DEFAULTS, PROJECT_DEFAULTS, TODO_DEFAULTS, type TrashResponse } from '../types';
+import {
+	AREA_DEFAULTS,
+	HEADING_DEFAULTS,
+	PROJECT_DEFAULTS,
+	TODO_DEFAULTS,
+	type TrashResponse
+} from '../types';
 import { TOMBSTONE_TTL } from './db';
 import { startApp } from './test-app';
 import { settled } from './test-workers';
@@ -22,7 +28,8 @@ beforeAll(async () => {
 afterAll(() => app?.dispose());
 beforeEach(async () => {
 	await settled();
-	for (const t of ['todos', 'projects', 'areas']) await app.db.prepare(`delete from ${t}`).run();
+	for (const t of ['todos', 'projects', 'areas', 'headings'])
+		await app.db.prepare(`delete from ${t}`).run();
 });
 
 describe('signed out', () => {
@@ -73,9 +80,14 @@ describe('requests from other websites', () => {
 });
 
 describe('each person only reaches their own items', () => {
-	const docs = { todos: TODO_DEFAULTS, projects: PROJECT_DEFAULTS, areas: AREA_DEFAULTS };
+	const docs = {
+		todos: TODO_DEFAULTS,
+		projects: PROJECT_DEFAULTS,
+		areas: AREA_DEFAULTS,
+		headings: { ...HEADING_DEFAULTS, projectId: 'p' }
+	};
 
-	it.each(['todos', 'projects', 'areas'] as const)('for %s', async (kind) => {
+	it.each(['todos', 'projects', 'areas', 'headings'] as const)('for %s', async (kind) => {
 		const doc = (title: string) => ({ ...docs[kind], title });
 		await ann.put(`${kind}/same-id`, doc('Ann'));
 		expect((await bob.sync())[kind]).toEqual([]);
@@ -163,6 +175,7 @@ describe('saving', () => {
 		['a project id that is not an id', 'todos/a', { projectId: 'no spaces' }, 400],
 		['a bad project deadline', 'projects/a', { deadline: 'soon' }, 400],
 		['an area order that is not a number', 'areas/a', { order: 'first' }, 400],
+		['a heading without a project', 'headings/a', { title: 'x' }, 400],
 		['an invalid id', 'todos/a%20b', {}, 400],
 		['an unknown collection', 'users/a', {}, 404],
 		['a body over the size limit', 'todos/a', { notes: 'x'.repeat(256 * 1024) }, 413]
@@ -199,6 +212,23 @@ describe('trash', () => {
 		expect(t.todos.find((r) => r.id === 'a')).toMatchObject(milk);
 		expect(t.projects.map((r) => r.title)).toEqual(['Garden']);
 		expect(t.areas.map((r) => r.title)).toEqual(['Home']);
+	});
+
+	it('has the headings of a deleted project, until it is emptied', async () => {
+		const heading = {
+			...HEADING_DEFAULTS,
+			title: 'Secret',
+			projectId: 'p',
+			order: 3,
+			archivedAt: 9
+		};
+		await ann.put('headings/h', heading);
+		expect((await ann.sync()).headings[0]).toMatchObject(heading);
+		await ann.del('headings/h');
+		expect((await open(ann)).headings[0]).toMatchObject(heading);
+		await empty(ann, Date.now());
+		expect((await open(ann)).headings).toEqual([]);
+		expect(JSON.stringify(await rows('headings'))).not.toContain('Secret');
 	});
 
 	it('is separate for each person, also when emptied', async () => {

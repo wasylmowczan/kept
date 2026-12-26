@@ -50,6 +50,13 @@
       "when": 1798290358987,
       "tag": "0006_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798306325598,
+      "tag": "0007_headings",
+      "breakpoints": true
     }
   ]
 }

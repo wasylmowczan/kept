@@ -41,7 +41,8 @@ const server = {
 			deleted: false
 		})),
 		projects: [],
-		areas: []
+		areas: [],
+		headings: []
 	})
 };
 
@@ -641,5 +642,21 @@ describe('undo', () => {
 		expect(s.data.todos.inboxed).toMatchObject({ inbox: true, areaId: null });
 		expect(s.data.todos.renamed).toMatchObject({ title: 'New name', areaId: 'home' });
 		expect(s.data.todos.gone).toBeUndefined();
+	});
+});
+
+describe('a copy cached by an older version', () => {
+	const cached = (data: object) =>
+		localStorage.setItem('kept-cache-v1', JSON.stringify({ cursor: 500, userId: 'ann', data }));
+
+	it('gets everything again when it has no headings yet', async () => {
+		cached({ todos: {}, projects: {}, areas: {} });
+		await open();
+		expect(server.syncs).toEqual([0]);
+	});
+	it('only gets what changed when it is complete', async () => {
+		cached({ todos: {}, projects: {}, areas: {}, headings: {} });
+		await open();
+		expect(server.syncs).toEqual([500]);
 	});
 });

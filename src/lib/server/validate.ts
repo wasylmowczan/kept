@@ -1,4 +1,15 @@
-import type { Area, ChecklistItem, Kind, Project, Repeat, Status, Todo } from '../types';
+import {
+	KINDS,
+	type Area,
+	type ChecklistItem,
+	type DocMap,
+	type Heading,
+	type Kind,
+	type Project,
+	type Repeat,
+	type Status,
+	type Todo
+} from '../types';
 
 /** Thrown for a request body that does not describe a valid document. */
 export class InvalidBody extends Error {}
@@ -8,7 +19,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES: Status[] = ['open', 'done', 'canceled'];
 const FREQS: Repeat['freq'][] = ['daily', 'weekly', 'monthly', 'yearly'];
 
-export const isKind = (k: string): k is Kind => k === 'todos' || k === 'projects' || k === 'areas';
+export const isKind = (k: string): k is Kind => (KINDS as string[]).includes(k);
 export const isId = (id: string) => ID.test(id);
 
 type Obj = Record<string, unknown>;
@@ -94,6 +105,7 @@ export function parseTodo(o: Obj): Todo {
 		deadline: dateOrNull(o, 'deadline'),
 		projectId: idOrNull(o, 'projectId'),
 		areaId: idOrNull(o, 'areaId'),
+		headingId: idOrNull(o, 'headingId'),
 		inbox: bool(o, 'inbox'),
 		tags: tags(o),
 		checklist: checklist(o),
@@ -125,3 +137,21 @@ export function parseProject(o: Obj): Project {
 export function parseArea(o: Obj): Area {
 	return { title: str(o, 'title', 1000), order: num(o, 'order'), createdAt: num(o, 'createdAt') };
 }
+
+export function parseHeading(o: Obj): Heading {
+	return {
+		title: str(o, 'title', 1000),
+		projectId: idOrNull(o, 'projectId') ?? fail('projectId is missing'),
+		order: num(o, 'order'),
+		createdAt: num(o, 'createdAt'),
+		archivedAt: numOrNull(o, 'archivedAt')
+	};
+}
+
+/** Checks a request body and returns the document it describes. */
+export const parsers: { [K in Kind]: (o: Obj) => DocMap[K] } = {
+	todos: parseTodo,
+	projects: parseProject,
+	areas: parseArea,
+	headings: parseHeading
+};
