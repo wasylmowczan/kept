@@ -54,6 +54,9 @@
 	{#if view.type === 'notes'}<div class="vh-sub">
 			Things to keep. Notes never get checked off.
 		</div>{/if}
+	{#if view.type === 'repeating'}<div class="vh-sub">
+			Every to-do that repeats, by its next date
+		</div>{/if}
 	{#if view.type === 'trash'}<div class="vh-sub">Deleted items are kept for 30 days.</div>{/if}
 {:else if view.type === 'tag'}
 	<div class="vh">

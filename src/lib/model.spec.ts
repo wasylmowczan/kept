@@ -10,9 +10,7 @@ import {
 	isInbox,
 	isToday,
 	isWaiting,
-	nextCopy,
 	whenFields,
-	nextOccurrence,
 	placeAmong,
 	placeArea,
 	placeHeading,
@@ -64,36 +62,6 @@ describe('reminders', () => {
 	it('go away with the date', () => {
 		for (const fields of [whenFields(null), whenFields({ someday: true }), homeFields(t, null)])
 			expect(fields).toMatchObject({ reminder: null });
-	});
-});
-
-describe('repeats', () => {
-	it('keeps a fixed schedule and skips missed occurrences', () => {
-		const t = todo({ when: '2026-09-28', repeat: { freq: 'weekly', interval: 1, mode: 'fixed' } });
-		expect(nextOccurrence(t, td)).toBe('2026-10-19');
-	});
-	it('counts from completion when mode is after', () => {
-		const t = todo({ when: '2026-09-01', repeat: { freq: 'daily', interval: 3, mode: 'after' } });
-		expect(nextOccurrence(t, td)).toBe('2026-10-15');
-	});
-	it('keeps the reminder on the next copy', () => {
-		const repeat = { freq: 'daily', interval: 1, mode: 'fixed' } as const;
-		const next = nextCopy(todo({ when: td, reminder: '08:00', repeat }), td, 1);
-		expect(next).toMatchObject({ when: '2026-10-13', reminder: '08:00' });
-	});
-	it('moves the deadline with the date and resets the checklist', () => {
-		const t = todo({
-			when: td,
-			deadline: '2026-10-14',
-			status: 'done',
-			checklist: [{ id: 'a', title: 'x', done: true }],
-			repeat: { freq: 'monthly', interval: 1, mode: 'fixed' }
-		});
-		const c = nextCopy(t, td, 1);
-		expect(c.when).toBe('2026-11-12');
-		expect(c.deadline).toBe('2026-11-14');
-		expect(c.status).toBe('open');
-		expect(c.checklist[0].done).toBe(false);
 	});
 });
 

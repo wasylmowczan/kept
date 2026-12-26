@@ -23,10 +23,12 @@ import {
 	placeProject,
 	projectWhen,
 	reopen,
+	reschedule,
 	whenFields,
 	type Data,
 	type WhenChoice
 } from './model';
+import { followDate, isOffSchedule, isPaused, repeatOf } from './repeat';
 import { authClient } from './auth-client';
 import { forgetNotifications } from './notifications.svelte';
 import { toast } from './toast.svelte';
@@ -66,6 +68,8 @@ export function norm<K extends Kind>(kind: K, d: Partial<DocMap[K]>): DocMap[K] 
 		const t = o as Todo;
 		if (!Array.isArray(t.tags)) t.tags = [];
 		if (!Array.isArray(t.checklist)) t.checklist = [];
+		// So that moving it leaves the schedule alone, also with a rule from before that was possible.
+		if (t.repeat) t.repeat = repeatOf(t);
 	}
 	return o;
 }
@@ -569,7 +573,8 @@ export function completeTodo(id: string, canceled = false) {
 	const { fields, copy } = complete(doc, canceled, today(), Date.now(), spawnedId);
 	if (copy) {
 		put('todos', spawnedId, copy);
-		toast(`Next “${t.title || 'to-do'}” scheduled for ${fmtShort(copy.when!)}`);
+		const name = `Next “${t.title || 'to-do'}”`;
+		toast(isPaused(copy) ? `${name} is paused` : `${name} scheduled for ${fmtShort(copy.when!)}`);
 	}
 	recentlyDone.add(id);
 	patch('todos', id, fields);
@@ -603,7 +608,36 @@ export type { WhenChoice };
 export function setWhen(id: string, p: WhenChoice) {
 	const t = data.todos[id];
 	if (!t || isNote(t)) return;
-	patch('todos', id, whenFields(p));
+	patchWhen(id, whenFields(p));
+}
+
+/** To-dos that were just moved away from their schedule. */
+let offSchedule = new Set<string>();
+
+/** Changes the date of a to-do. If it repeats, only this one moves, with an offer to move the rest. */
+export function patchWhen(id: string, fields: Partial<Todo>) {
+	const t = $state.snapshot(data.todos[id]) as Todo;
+	patch('todos', id, reschedule(t, fields));
+	const moved = fields.when !== undefined && fields.when !== t.when;
+	if (!moved || !isOffSchedule(data.todos[id])) return;
+	// Once for everything that moved in one go, after what the action itself has to say.
+	if (!offSchedule.size) queueMicrotask(offerToFollow);
+	offSchedule.add(id);
+}
+
+function offerToFollow() {
+	const moved = [...offSchedule].map((id) => ({ id, when: data.todos[id]?.when }));
+	offSchedule = new Set();
+	toast(moved.length > 1 ? 'The next ones keep their days' : 'The next one keeps its day', {
+		label: 'Change schedule',
+		fn: () => {
+			for (const { id, when } of moved) {
+				const t = data.todos[id];
+				if (t?.repeat && isOpen(t) && t.when === when)
+					patch('todos', id, followDate($state.snapshot(t) as Todo));
+			}
+		}
+	});
 }
 
 /** Turn a to-do into a note or back. A note drops its dates, repeat and progress. */
@@ -673,19 +707,19 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 	}
 	switch (kind) {
 		case 'inbox':
-			patch('todos', id, homeFields(t, null));
+			patchWhen(id, homeFields(t, null));
 			return ['Moved', 'to Inbox'];
 		case 'today':
-			patch('todos', id, { when: td, evening: false, inbox: false });
+			patchWhen(id, { when: td, evening: false, inbox: false });
 			return ['Scheduled', 'for Today'];
 		case 'upcoming':
-			patch('todos', id, { when: addDays(td, 1), evening: false, inbox: false });
+			patchWhen(id, { when: addDays(td, 1), evening: false, inbox: false });
 			return ['Scheduled', 'for Tomorrow'];
 		case 'anytime':
-			patch('todos', id, { ...whenFields(null), inbox: false });
+			patchWhen(id, { ...whenFields(null), inbox: false });
 			return ['Moved', 'to Anytime'];
 		case 'someday':
-			patch('todos', id, whenFields({ someday: true }));
+			patchWhen(id, whenFields({ someday: true }));
 			return ['Moved', 'to Someday'];
 		case 'logbook':
 			if (isOpen(t)) completeTodo(id);

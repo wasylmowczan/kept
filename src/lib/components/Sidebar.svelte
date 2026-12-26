@@ -15,6 +15,7 @@
 		type BuiltinView,
 		type P
 	} from '../model';
+	import { isPaused } from '../repeat';
 	import { startAreaDrag, startProjectDrag } from '../drag';
 	import { data, status } from '../store.svelte';
 	import { nudgeList, ui } from '../ui.svelte';
@@ -24,7 +25,9 @@
 
 	const td = $derived(ui.td);
 	const open = $derived(
-		list(data, 'todos').filter((t) => isOpen(t) && !isNote(t) && !projectDone(data, t.projectId))
+		list(data, 'todos').filter(
+			(t) => isOpen(t) && !isPaused(t) && !isNote(t) && !projectDone(data, t.projectId)
+		)
 	);
 	const dated = $derived([...open, ...list(data, 'projects').filter((p) => p.status === 'open')]);
 	const counts = $derived({
@@ -62,7 +65,7 @@
 	<button
 		class="nav-item"
 		class:active={v.type === k}
-		data-drop={k}
+		data-drop={k === 'repeating' ? undefined : k}
 		onclick={() => ui.go({ type: k })}
 	>
 		<ViewIcon v={k} />
@@ -104,7 +107,9 @@
 				)}{/each}
 		</div>
 		<div class="nav-group">
-			{@render viewItem('notes')}{@render viewItem('logbook')}{@render viewItem('trash')}
+			{@render viewItem('notes')}{@render viewItem('repeating')}{@render viewItem(
+				'logbook'
+			)}{@render viewItem('trash')}
 		</div>
 		<div class="nav-group" data-projects>
 			{#each projectsIn(data, null) as p (p.id)}{@render projItem(p, false)}{/each}

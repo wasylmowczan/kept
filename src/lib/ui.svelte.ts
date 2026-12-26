@@ -33,6 +33,7 @@ import {
 	moveProject,
 	norm,
 	patch,
+	patchWhen,
 	pinned,
 	put,
 	recentlyDone,
@@ -641,7 +642,7 @@ export function reorderInto(ids: string[], listEl: HTMLElement, beforeEl: HTMLEl
 				f.inProgress = section === 'doing';
 			}
 		}
-		patch('todos', id, f);
+		patchWhen(id, f);
 	}
 }
 

@@ -130,6 +130,33 @@ describe('⌘Z', () => {
 		expect(s.data.todos[spawned].title).toBe('Oat milk');
 	});
 
+	it('takes back moving one of a series, and then moving the schedule too', async () => {
+		const repeat = { freq: 'daily', interval: 7, mode: 'fixed', day: today() } as const;
+		await add('a', { when: today(), repeat });
+		const before = copy();
+		const later = addDays(today(), 2);
+		s.setWhen('a', { date: later });
+		await next();
+		expect(said()).toBe('The next one keeps its day');
+		expect(s.data.todos.a.repeat!.day).toBe(today());
+		toasts.at(-1)!.action!.fn();
+		await next();
+		expect(s.data.todos.a.repeat!.day).toBe(later);
+		s.undoLast();
+		s.undoLast();
+		expect(copy()).toEqual(before);
+	});
+
+	it('only offers to move a schedule when a date changed', async () => {
+		const repeat = { freq: 'daily', interval: 7, mode: 'fixed', day: today() } as const;
+		await add('a', { when: addDays(today(), 2), repeat });
+		const n = toasts.length;
+		s.patchWhen('a', { order: 5 });
+		s.patchWhen('a', { when: today() });
+		await next();
+		expect(toasts.length).toBe(n);
+	});
+
 	it('never deletes something new, or takes back typing', async () => {
 		await add('a', { title: '' });
 		s.patch('todos', 'a', { title: 'Written since' }, 500);

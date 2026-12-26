@@ -102,12 +102,14 @@ describe('reminders', () => {
 		expect(sent).toHaveLength(1);
 	});
 
-	it('are cancelled by completing, deleting, clearing or parking the to-do', async () => {
+	it('are cancelled by completing, deleting, clearing, parking or pausing the to-do', async () => {
 		await save(ann, 'done', { status: 'done' });
 		await save(ann, 'note', { type: 'note' });
 		await save(ann, 'cleared', { reminder: null });
 		await save(ann, 'someday', { when: 'someday' });
 		await save(ann, 'undated', { when: null });
+		const repeat = { freq: 'daily', interval: 1, mode: 'fixed' } as const;
+		await save(ann, 'paused', { repeat: { ...repeat, paused: true } });
 		await save(ann, 'deleted');
 		await ann.del('todos/deleted');
 		await run('2026-07-01T15:30:02');

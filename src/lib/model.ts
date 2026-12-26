@@ -1,6 +1,7 @@
 // Pure rules: which list a to-do belongs to, how lists are grouped and ordered, how repeats roll forward.
-import { addDays, addMonths, diffDays, ds, fmtLong, isDate, MOL, pd, WDL } from './dates';
-import type { Area, Heading, Project, Repeat, Todo, WithId } from './types';
+import { addDays, diffDays, ds, fmtLong, isDate, MOL, pd, WDL } from './dates';
+import { isPaused, nextCopy, repeatOf } from './repeat';
+import type { Area, Heading, Project, Todo, WithId } from './types';
 
 export interface Data {
 	todos: Record<string, Todo>;
@@ -10,7 +11,15 @@ export interface Data {
 }
 
 export type BuiltinView =
-	'inbox' | 'today' | 'upcoming' | 'anytime' | 'someday' | 'logbook' | 'notes' | 'trash';
+	| 'inbox'
+	| 'today'
+	| 'upcoming'
+	| 'anytime'
+	| 'someday'
+	| 'logbook'
+	| 'notes'
+	| 'repeating'
+	| 'trash';
 export type View =
 	| { type: BuiltinView }
 	| { type: 'project'; id: string }
@@ -28,6 +37,7 @@ export const VIEWS: Record<
 	someday: { title: 'Someday', icon: 'box', color: 'var(--c-some)', key: '5' },
 	logbook: { title: 'Logbook', icon: 'log', color: 'var(--c-log)', key: '6' },
 	notes: { title: 'Notes', icon: 'note', color: 'var(--c-notes)', key: '7' },
+	repeating: { title: 'Repeating', icon: 'repeat', color: 'var(--c-eve)', key: '' },
 	trash: { title: 'Trash', icon: 'trash', color: 'var(--muted)', key: '' }
 };
 export const BUILTIN = Object.keys(VIEWS) as BuiltinView[];
@@ -47,18 +57,21 @@ export const isOpen = (t: Todo) => t.status === 'open';
 /** Notes never get a date or a checkbox and never move to the Logbook. */
 export const isNote = (t: Todo) => t.type === 'note';
 /** What decides when a to-do or a project shows up. */
-export type Dated = Pick<Todo, 'when' | 'evening' | 'deadline'>;
+export type Dated = Pick<Todo, 'when' | 'evening' | 'deadline'> & Partial<Pick<Todo, 'repeat'>>;
 export const scheduled = (t: Pick<Dated, 'when'>) => isDate(t.when);
 export const isInbox = (t: Todo) => t.inbox && !t.projectId && !t.areaId && !t.when;
 export const isToday = (t: Dated, td: string) =>
-	(scheduled(t) && t.when! <= td) ||
-	(isDate(t.deadline) && t.deadline <= td && t.when !== 'someday');
+	!isPaused(t) &&
+	((scheduled(t) && t.when! <= td) ||
+		(isDate(t.deadline) && t.deadline <= td && t.when !== 'someday'));
 export const isEvening = (t: Dated, td: string) => t.evening && t.when === td;
 /** The time of its reminder. Only counts together with a date. */
-export const reminderOf = (t: Todo) => (scheduled(t) && !isNote(t) ? t.reminder : null);
+export const reminderOf = (t: Todo) =>
+	scheduled(t) && !isNote(t) && !isPaused(t) ? t.reminder : null;
 export const isSomeday = (t: Pick<Dated, 'when'>) => t.when === 'someday';
 export const isFuture = (t: Dated, td: string) => scheduled(t) && t.when! > td;
-export const isAnytime = (t: Todo, td: string) => !isInbox(t) && !isSomeday(t) && !isFuture(t, td);
+export const isAnytime = (t: Todo, td: string) =>
+	!isInbox(t) && !isSomeday(t) && !isFuture(t, td) && !isPaused(t);
 export const projectDone = (data: Data, pid: string | null) => {
 	const p = pid ? data.projects[pid] : undefined;
 	return p ? p.status !== 'open' : false;
@@ -204,55 +217,6 @@ export function allTags(data: Data) {
 	return [...s].sort((a, b) => a.localeCompare(b));
 }
 
-export function repeatLabel(r: Repeat | null) {
-	if (!r) return '';
-	const n = r.interval || 1;
-	const u = {
-		daily: ['Daily', 'days'],
-		weekly: ['Weekly', 'weeks'],
-		monthly: ['Monthly', 'months'],
-		yearly: ['Yearly', 'years']
-	}[r.freq];
-	return (n === 1 ? u[0] : `Every ${n} ${u[1]}`) + (r.mode === 'after' ? ' after completion' : '');
-}
-
-export function stepDate(s: string, r: Repeat) {
-	const n = Math.max(1, r.interval || 1);
-	if (r.freq === 'daily') return addDays(s, n);
-	if (r.freq === 'weekly') return addDays(s, 7 * n);
-	if (r.freq === 'monthly') return addMonths(s, n);
-	return addMonths(s, 12 * n);
-}
-
-/** The date of the next copy of a repeating to-do completed on `td`. */
-export function nextOccurrence(t: Todo, td: string) {
-	const r = t.repeat!;
-	if (r.mode === 'after') return stepDate(td, r);
-	let n = stepDate(scheduled(t) ? t.when! : td, r);
-	for (let guard = 0; n <= td && guard < 5000; guard++) n = stepDate(n, r);
-	return n;
-}
-
-/** The fields of the to-do that replaces a completed repeating one. */
-export function nextCopy(t: Todo, td: string, now: number): Todo {
-	const nd = nextOccurrence(t, td);
-	const delta = diffDays(scheduled(t) ? t.when! : td, nd);
-	return {
-		...t,
-		tags: [...t.tags],
-		checklist: t.checklist.map((c) => ({ ...c, done: false })),
-		repeat: t.repeat ? { ...t.repeat } : null,
-		when: nd,
-		deadline: isDate(t.deadline) ? addDays(t.deadline, delta) : null,
-		inbox: false,
-		status: 'open',
-		completedAt: null,
-		todayOrder: null,
-		spawnedId: null,
-		createdAt: now
-	};
-}
-
 // -------------------------------------------------------------- changes
 // Shared by the app and the MCP server, so both change a to-do in the same way.
 
@@ -270,6 +234,16 @@ export function whenFields(p: WhenChoice): Partial<Todo> {
 		inbox: false,
 		...(p.reminder === undefined ? {} : { reminder: p.reminder })
 	};
+}
+
+/**
+ * The fields that change a to-do's date. If it repeats, only this copy moves, and a date also resumes
+ * it when it was paused.
+ */
+export function reschedule(t: Todo, fields: Partial<Todo>): Partial<Todo> {
+	if (!t.repeat || fields.when === undefined) return fields;
+	const { paused, ...repeat } = repeatOf(t);
+	return { ...fields, repeat: paused && !isDate(fields.when) ? { ...repeat, paused } : repeat };
 }
 
 /** The fields that schedule a project. */
@@ -526,12 +500,12 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 			};
 		}
 		case 'upcoming': {
-			const dateOf = (t: Dated) =>
-				isFuture(t, td)
-					? t.when!
-					: !scheduled(t) && !isSomeday(t) && isDate(t.deadline) && t.deadline > td
-						? t.deadline
-						: null;
+			const dateOf = (t: Dated) => {
+				if (isPaused(t)) return null;
+				if (isFuture(t, td)) return t.when!;
+				const due = !scheduled(t) && !isSomeday(t) && isDate(t.deadline) && t.deadline > td;
+				return due ? t.deadline : null;
+			};
 			const its = todos.filter((t) => dateOf(t));
 			const projects = openProjects.filter((p) => dateOf(p));
 			const s: Section[] = [];
@@ -638,6 +612,25 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 				sections: s,
 				defaults: null,
 				empty: ['Logbook is empty', 'Completed to-dos and projects are kept here.']
+			};
+		}
+		case 'repeating': {
+			const next = (t: T) => (scheduled(t) ? t.when! : (t.repeat!.day ?? '9'));
+			const its = todos
+				.filter((t) => t.repeat)
+				.sort((a, b) => next(a).localeCompare(next(b)) || byOrder(a, b));
+			const group = (key: string, items: T[], title?: string) =>
+				sec({ key, scope: key, dnd: false, title, items, showWhen: true, showStar: true });
+			return {
+				sections: [
+					group(
+						'repeating',
+						its.filter((t) => !isPaused(t))
+					),
+					group('paused', its.filter(isPaused), 'Paused')
+				],
+				defaults: null,
+				empty: ['Nothing repeats', 'Open a to-do and choose Repeat to have it come back.']
 			};
 		}
 		// Deleted items are not part of `data`; Trash.svelte loads and shows them.
@@ -784,6 +777,7 @@ export function homeView(data: Data, id: string, td: string): View {
 	if (t.projectId && data.projects[t.projectId]) return { type: 'project', id: t.projectId };
 	if (t.areaId && data.areas[t.areaId]) return { type: 'area', id: t.areaId };
 	if (isNote(t)) return { type: 'notes' };
+	if (isPaused(t)) return { type: 'repeating' };
 	if (isInbox(t)) return { type: 'inbox' };
 	if (isToday(t, td)) return { type: 'today' };
 	if (isSomeday(t)) return { type: 'someday' };
