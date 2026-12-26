@@ -30,6 +30,7 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 - **Projects and areas**, with each project shown as a list or as a board with an In Progress column.
 - **Notes** for things to keep rather than do.
 - **To-dos** with notes, checklists, tags, deadlines and repeats.
+- **Markdown in notes:** headings, bold, lists, tasks, code and more are styled as you leave the field, and links can be clicked.
 - **Plain-language dates:** type `next fri`, `in 3 days` or `24 dec`.
 - **Trash:** deleted items can be restored for 30 days.
 - **Undo:** `⌘Z` takes back the last changes: deleting, completing, moving, rescheduling, tagging and more.
@@ -260,7 +261,7 @@ They start their own server on port 4174 with an empty database in a temporary f
 
 ## Keyboard shortcuts
 
-`N` new to-do · `⇧N` new note · `/` or `⌘K` Quick Find · `Enter` open · `Esc` close · `↑↓`/`J K` select · `⇧↑↓`, `⌘`-click or `⇧`-click select several · `⌘A` select all · `⌥↑↓` reorder (also a focused project or area in the sidebar) · `X` complete · `T` Today · `E` This Evening · `O` Someday · `S` When… · `D` Deadline… · `M` Move… · `#` tags · `⌫` delete · `⌘Z` undo the last change · `1–7` switch list · `?` all shortcuts.
+`N` new to-do · `⇧N` new note · `/` or `⌘K` Quick Find · `Enter` open · `Esc` close · `↑↓`/`J K` select · `⇧↑↓`, `⌘`-click or `⇧`-click select several · `⌘A` select all · `⌥↑↓` reorder (also a focused project or area in the sidebar) · `X` complete · `T` Today · `E` This Evening · `O` Someday · `S` When… · `D` Deadline… · `M` Move… · `#` tags · `⌫` delete · `⌘Z` undo the last change · `⌘B`/`⌘I` bold or italic in notes · `1–7` switch list · `?` all shortcuts.
 
 ## Contributing
 

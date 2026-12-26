@@ -5,9 +5,9 @@
 	import { completeProject, data, deleteArea, deleteProject, patch } from '../store.svelte';
 	import { toast } from '../toast.svelte';
 	import { ui } from '../ui.svelte';
-	import AutoText from './AutoText.svelte';
 	import BoardTagHelper from './BoardTagHelper.svelte';
 	import Icon from './Icon.svelte';
+	import Notes from './Notes.svelte';
 	import Pie from './Pie.svelte';
 	import ViewIcon from './ViewIcon.svelte';
 
@@ -86,12 +86,11 @@
 		</div>
 	</div>
 	<div class="vh-notes">
-		<AutoText
+		<Notes
 			id="proj-notes"
-			class="notes"
 			placeholder="Notes"
 			value={p.notes}
-			oninput={(e) => patch('projects', id, { notes: e.currentTarget.value }, 700)}
+			onchange={(notes) => patch('projects', id, { notes }, 700)}
 		/>
 	</div>
 	<div class="vh-actions">

@@ -51,6 +51,14 @@ test('tap to open, and find lists behind the menu', async ({ kept, page }) => {
 	await expect.poll(async () => (await kept.saved()).One.notes).toBe('From my phone');
 });
 
+test('tap styled notes to edit them', async ({ kept, page }) => {
+	await kept.open({ todos: { One: { ...now, notes: 'Two **planks**' } } });
+	await kept.row('One').tap();
+	await page.locator('.card .styled').getByText('planks').tap();
+	await expect(page.locator('.card textarea')).toBeFocused();
+	await expect(page.locator('.card textarea')).toHaveValue('Two **planks**');
+});
+
 test('swipe right for When and left for Move', async ({ kept, page }) => {
 	await kept.open({ projects: { Garden: {} }, todos: { One: now, Two: now } });
 	const title = (t: string) => kept.row(t).locator('.row-title');
