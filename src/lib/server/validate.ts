@@ -16,6 +16,7 @@ export class InvalidBody extends Error {}
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const STATUSES: Status[] = ['open', 'done', 'canceled'];
 const FREQS: Repeat['freq'][] = ['daily', 'weekly', 'monthly', 'yearly'];
 
@@ -49,6 +50,12 @@ const dateOrNull = (o: Obj, k: string): string | null => {
 	const v = o[k];
 	if (v == null || v === '') return null;
 	if (typeof v !== 'string' || !DATE.test(v)) fail(`${k} must be YYYY-MM-DD`);
+	return v as string;
+};
+const timeOrNull = (o: Obj, k: string): string | null => {
+	const v = o[k];
+	if (v == null || v === '') return null;
+	if (typeof v !== 'string' || !TIME.test(v)) fail(`${k} must be HH:MM`);
 	return v as string;
 };
 const status = (o: Obj): Status => {
@@ -106,6 +113,7 @@ export function parseTodo(o: Obj): Todo {
 		notes: str(o, 'notes', 50_000),
 		when: when(o),
 		evening: bool(o, 'evening'),
+		reminder: timeOrNull(o, 'reminder'),
 		deadline: dateOrNull(o, 'deadline'),
 		projectId: idOrNull(o, 'projectId'),
 		areaId: idOrNull(o, 'areaId'),

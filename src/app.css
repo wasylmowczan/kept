@@ -864,7 +864,8 @@ svg.ic.lg {
 	display: flex;
 	gap: 6px;
 	flex-wrap: wrap;
-	flex: 1;
+	/* Moves the tools to the next line when there is no room for both. */
+	flex: 1 1 auto;
 	min-width: 0;
 }
 .chip {

@@ -28,6 +28,8 @@ export interface Todo {
 	/** 'YYYY-MM-DD', 'someday', or null (Anytime / Inbox). */
 	when: string | null;
 	evening: boolean;
+	/** 'HH:MM' on the day in `when`, wherever the person is then. Null for no reminder. */
+	reminder: string | null;
 	/** 'YYYY-MM-DD' or null. */
 	deadline: string | null;
 	projectId: string | null;
@@ -114,6 +116,7 @@ export const TODO_DEFAULTS: Todo = {
 	notes: '',
 	when: null,
 	evening: false,
+	reminder: null,
 	deadline: null,
 	projectId: null,
 	areaId: null,

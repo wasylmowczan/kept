@@ -50,7 +50,7 @@
 			</div>
 			<p>
 				Dates understand plain words: today, tonight, tmr, fri, next week, in 3 days, 2w, 24 dec,
-				24.12, someday.
+				24.12, someday. Add a time to a to-do’s date to be reminded: fri 8pm, tomorrow 17:30.
 			</p>
 			<p>
 				Notes understand Markdown: # heading, **bold**, *italic*, ~~strikethrough~~, ==highlight==,

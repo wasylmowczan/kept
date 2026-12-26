@@ -5,7 +5,7 @@ import { requireMcpAuth } from '@better-auth/mcp';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { env } from 'cloudflare:workers';
 import * as z from 'zod';
-import { dateIn, parseNL } from '../dates';
+import { dateIn, parseNL, parseTime, timeIn } from '../dates';
 import {
 	allTags,
 	buildView,
@@ -18,8 +18,10 @@ import {
 	isOpen,
 	list,
 	projectWhen,
+	reminderOf,
 	repeatLabel,
 	reopen,
+	scheduled,
 	whenFields,
 	type Data,
 	type T,
@@ -48,6 +50,8 @@ interface Snapshot {
 	timeZone: string;
 	/** Today's date where the person is. */
 	today: string;
+	/** The time there. */
+	now: string;
 }
 
 async function load(db: Db, userId: string): Promise<Snapshot> {
@@ -61,7 +65,8 @@ async function load(db: Db, userId: string): Promise<Snapshot> {
 		},
 		versions: new Map(rows.todos.map((r) => [r.id, r.updatedAt])),
 		timeZone,
-		today: dateIn(timeZone)
+		today: dateIn(timeZone),
+		now: timeIn(timeZone)
 	};
 }
 
@@ -85,6 +90,7 @@ function brief(s: Snapshot, t: T) {
 		title: t.title,
 		when: t.when,
 		evening: t.evening,
+		reminder: reminderOf(t),
 		deadline: t.deadline,
 		list: t.inbox && !t.when ? 'Inbox' : homeLabel(s.data, t),
 		heading: s.data.headings[headingOf(s.data, t) ?? '']?.title,
@@ -241,6 +247,12 @@ const deadlineField = z
 const itemFields = {
 	notes: z.string().describe('Replaces the notes. Plain text or Markdown.'),
 	when: whenField,
+	reminder: z
+		.string()
+		.max(60)
+		.describe(
+			'The time to be notified on the day in "when", like "17:30" or "8pm", in the user\'s time zone. "none" takes it away.'
+		),
 	deadline: deadlineField,
 	list: z.string().describe('"inbox", or a project or area by id or exact name.'),
 	tags: z.array(z.string()).describe('Replaces all tags.')
@@ -248,23 +260,32 @@ const itemFields = {
 
 const isNone = (text: string) => /^\s*(none|)\s*$/i.test(text);
 
-function parseWhen(text: string, today: string): WhenChoice {
+function parseWhen(text: string, s: Snapshot): WhenChoice {
 	if (isNone(text)) return null;
-	const p = parseNL(text, today);
+	const p = parseNL(text, s.today, s.now);
 	if (!p) throw new ToolError(`"${text}" is not a date Kept understands. Use YYYY-MM-DD.`);
 	return p;
 }
 
-function parseDeadline(text: string, today: string): string | null {
-	const p = parseWhen(text, today);
-	if (p && 'someday' in p) throw new ToolError('A deadline must be a date.');
-	return p && 'date' in p ? p.date! : null;
+function parseDeadline(text: string, s: Snapshot): string | null {
+	const p = parseWhen(text, s);
+	if (p && ('someday' in p || p.reminder))
+		throw new ToolError('A deadline must be a date without a time.');
+	return p && 'date' in p ? p.date : null;
+}
+
+function parseReminder(text: string): string | null {
+	if (isNone(text)) return null;
+	const time = parseTime(text);
+	if (!time) throw new ToolError(`"${text}" is not a time Kept understands. Use HH:MM.`);
+	return time;
 }
 
 interface Edit {
 	title?: string;
 	notes?: string;
 	when?: string;
+	reminder?: string;
 	deadline?: string;
 	list?: string;
 	tags?: string[];
@@ -274,8 +295,8 @@ interface Edit {
 
 /** The item after an edit. Later fields win: a date takes an item out of the Inbox again. */
 function edited(s: Snapshot, t: Todo, e: Edit): Todo {
-	if (isNote(t) && (e.when ?? e.deadline ?? e.in_progress) !== undefined)
-		throw new ToolError('Notes have no date, deadline or progress.');
+	if (isNote(t) && (e.when ?? e.reminder ?? e.deadline ?? e.in_progress) !== undefined)
+		throw new ToolError('Notes have no date, reminder, deadline or progress.');
 	if (e.title !== undefined && !e.title.trim()) throw new ToolError('The title is empty.');
 	const next = { ...t };
 	if (e.title !== undefined) next.title = e.title.trim();
@@ -304,8 +325,13 @@ function edited(s: Snapshot, t: Todo, e: Edit): Todo {
 		// Naming the project it is already in is no reason to take it from under its heading.
 		if (next.projectId === t.projectId) next.headingId = t.headingId;
 	}
-	if (e.when !== undefined) Object.assign(next, whenFields(parseWhen(e.when, s.today)));
-	if (e.deadline !== undefined) next.deadline = parseDeadline(e.deadline, s.today);
+	if (e.when !== undefined) Object.assign(next, whenFields(parseWhen(e.when, s)));
+	if (e.reminder !== undefined) {
+		next.reminder = parseReminder(e.reminder);
+		if (next.reminder && !scheduled(next))
+			throw new ToolError('A reminder needs a date. Set "when" as well.');
+	}
+	if (e.deadline !== undefined) next.deadline = parseDeadline(e.deadline, s);
 	return next;
 }
 
@@ -343,6 +369,7 @@ async function change(
 
 const INSTRUCTIONS = `Kept is the user's to-do app. Items are to-dos, or notes that are kept rather than done.
 "when" is the day the user plans to do something; "deadline" is the day it must be done by. Only set a deadline if the user says there is one.
+"reminder" is a time on the day in "when" at which the user gets a notification.
 Today holds everything planned for today or earlier, and what is due. Anytime holds what has no date, Someday what is parked.
 A new to-do without a date, project or area goes to the Inbox.
 Refer to items by title when talking to the user; ids are only for these tools.`;
@@ -466,7 +493,7 @@ function buildServer(db: Db, userId: string, scopes: string[]) {
 		{
 			title: 'Change a to-do or note',
 			description:
-				'Changes an item: its text, date, deadline, tags, checklist or progress, or moves it to another list. Only the given fields change. Use set_status to complete it.',
+				'Changes an item: its text, date, reminder, deadline, tags, checklist or progress, or moves it to another list. Only the given fields change. Use set_status to complete it.',
 			inputSchema: z.object({
 				id,
 				title: z.string().optional(),
@@ -555,14 +582,17 @@ function buildServer(db: Db, userId: string, scopes: string[]) {
 			const s = await load(db, userId);
 			const area = a.area === undefined ? null : findHome(s.data, a.area, true);
 			if (area && area.type !== 'area') throw new ToolError(`"${a.area}" is not an area.`);
+			const when = a.when === undefined ? null : parseWhen(a.when, s);
+			if (when && 'date' in when && when.reminder)
+				throw new ToolError('Projects have no reminders. Give a date without a time.');
 			const now = Date.now();
 			const doc = parseProject({
 				...PROJECT_DEFAULTS,
 				title: a.title.trim(),
 				notes: a.notes ?? '',
 				areaId: area?.id ?? null,
-				...projectWhen(a.when === undefined ? null : parseWhen(a.when, s.today)),
-				deadline: a.deadline === undefined ? null : parseDeadline(a.deadline, s.today),
+				...projectWhen(when),
+				deadline: a.deadline === undefined ? null : parseDeadline(a.deadline, s),
 				order: now,
 				createdAt: now
 			});

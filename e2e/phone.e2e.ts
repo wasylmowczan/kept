@@ -101,3 +101,10 @@ test('fits the screen', async ({ kept, page }) => {
 	await expect(kept.button('Sign out')).toBeInViewport();
 	expect(await overflow()).toBeLessThanOrEqual(0);
 });
+
+test('set the date of a to-do that has a reminder', async ({ kept, page }) => {
+	await kept.open({ todos: { Call: { when: today(), reminder: '17:30' } } });
+	await kept.row('Call').tap();
+	await page.locator('.card .chip-btn').first().tap();
+	await expect(page.getByLabel('Reminder', { exact: true })).toHaveValue('17:30');
+});

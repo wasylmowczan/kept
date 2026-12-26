@@ -51,6 +51,12 @@ describe('⌘Z', () => {
 		['moving to a project', { inbox: true }, () => s.dropOn(['a'], 'project:p')],
 		['moving to the Inbox', { projectId: 'p', when: '2026-01-01' }, () => s.dropOn(['a'], 'inbox')],
 		['rescheduling', { when: today(), evening: true }, () => s.setWhen('a', { someday: true })],
+		[
+			'removing a reminder',
+			{ when: today(), reminder: '17:30' },
+			() => s.setWhen('a', { date: today(), reminder: null })
+		],
+		['moving to Anytime', { when: today(), reminder: '17:30' }, () => s.dropOn(['a'], 'anytime')],
 		['tagging', { tags: ['x'] }, () => s.patch('todos', 'a', { tags: ['x', 'y'] })],
 		['a deadline', {}, () => s.patch('todos', 'a', { deadline: '2026-12-24' })],
 		['turning into a note', { when: today(), tags: ['x'] }, () => s.setType('a', 'note')],

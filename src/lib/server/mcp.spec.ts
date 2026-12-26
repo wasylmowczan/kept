@@ -468,6 +468,27 @@ describe('changing', () => {
 		expect(await saved('a')).toMatchObject({ ...before, when: null, inbox: true });
 	});
 
+	it('sets, moves and removes a reminder', async () => {
+		const { id } = await anns.use('create_item', { title: 'Call', when: '2030-05-03 5:30pm' });
+		expect(await saved(id)).toMatchObject({ when: '2030-05-03', reminder: '17:30' });
+		const item = await anns.use('update_item', { id, when: '2030-05-04' });
+		expect(item).toMatchObject({ when: '2030-05-04', reminder: '17:30' });
+		await anns.use('update_item', { id, reminder: '8am' });
+		expect(await saved(id)).toMatchObject({ when: '2030-05-04', reminder: '08:00' });
+		await anns.use('update_item', { id, reminder: 'none' });
+		expect(await saved(id)).toMatchObject({ when: '2030-05-04', reminder: null });
+
+		await anns.use('update_item', { id, when: 'none' });
+		expect(await anns.fail('update_item', { id, reminder: '17:30' })).toMatch(/needs a date/);
+		expect(await anns.fail('update_item', { id, when: 'today', reminder: 'soon' })).toMatch(
+			/not a time/
+		);
+		expect(await anns.fail('update_item', { id, deadline: 'fri 8pm' })).toMatch(/without a time/);
+		expect(await anns.fail('create_project', { title: 'P', when: 'fri 8pm' })).toMatch(
+			/no reminders/
+		);
+	});
+
 	it('explains what it cannot do', async () => {
 		await ann.put('todos/n', todo({ title: 'Idea', type: 'note' }));
 		await ann.put('todos/a', todo({ title: 'Task' }));

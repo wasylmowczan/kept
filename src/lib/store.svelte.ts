@@ -28,6 +28,7 @@ import {
 	type WhenChoice
 } from './model';
 import { authClient } from './auth-client';
+import { forgetNotifications } from './notifications.svelte';
 import { toast } from './toast.svelte';
 import { docOf, type TrashEntry } from './trash';
 import {
@@ -526,6 +527,7 @@ export async function signOut(discard = false) {
 		toast('Could not sign out. Check your connection and try again.');
 		return;
 	}
+	await forgetNotifications().catch(() => {});
 	// Stop anything that could write the copy back before the page is gone.
 	verified = false;
 	clearTimeout(cacheTimer);
@@ -619,6 +621,7 @@ function convert(id: string, type: ItemType) {
 			type,
 			when: null,
 			evening: false,
+			reminder: null,
 			deadline: null,
 			repeat: null,
 			inProgress: false,
@@ -679,10 +682,10 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 			patch('todos', id, { when: addDays(td, 1), evening: false, inbox: false });
 			return ['Scheduled', 'for Tomorrow'];
 		case 'anytime':
-			patch('todos', id, { when: null, evening: false, inbox: false });
+			patch('todos', id, { ...whenFields(null), inbox: false });
 			return ['Moved', 'to Anytime'];
 		case 'someday':
-			patch('todos', id, { when: 'someday', evening: false, inbox: false });
+			patch('todos', id, whenFields({ someday: true }));
 			return ['Moved', 'to Someday'];
 		case 'logbook':
 			if (isOpen(t)) completeTodo(id);

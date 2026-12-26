@@ -3,11 +3,15 @@
 	"name": "kept",
 	"compatibility_date": "2026-10-12",
 	"compatibility_flags": ["nodejs_als"],
+	// Where the build puts the app. What runs is src/worker.ts, which adds the job below. The scripts in
+	// package.json pass it to Wrangler, as the build would overwrite it if it were named here.
 	"main": ".svelte-kit/cloudflare/_worker.js",
 	"assets": {
 		"binding": "ASSETS",
 		"directory": ".svelte-kit/cloudflare"
 	},
+	// Every minute: send the reminders that are due.
+	"triggers": { "crons": ["* * * * *"] },
 	"workers_dev": true,
 	// Preview URLs are off so the app is only reachable at one address.
 	"preview_urls": false,

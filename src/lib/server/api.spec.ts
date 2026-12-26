@@ -116,6 +116,7 @@ describe('saving', () => {
 			notes: 'Not the cactus 🌵',
 			when: '2026-12-26',
 			evening: true,
+			reminder: '17:30',
 			deadline: '2026-12-31',
 			projectId: 'p1',
 			areaId: 'a1',

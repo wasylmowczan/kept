@@ -11,6 +11,7 @@ import {
 	isToday,
 	isWaiting,
 	nextCopy,
+	whenFields,
 	nextOccurrence,
 	placeAmong,
 	placeArea,
@@ -54,6 +55,18 @@ describe('classification', () => {
 	});
 });
 
+describe('reminders', () => {
+	const t = todo({ when: td, reminder: '17:30' });
+	it('move along to another date', () => {
+		expect({ ...t, ...whenFields({ date: '2026-10-20' }) }.reminder).toBe('17:30');
+		expect(whenFields({ date: td, reminder: '08:00' }).reminder).toBe('08:00');
+	});
+	it('go away with the date', () => {
+		for (const fields of [whenFields(null), whenFields({ someday: true }), homeFields(t, null)])
+			expect(fields).toMatchObject({ reminder: null });
+	});
+});
+
 describe('repeats', () => {
 	it('keeps a fixed schedule and skips missed occurrences', () => {
 		const t = todo({ when: '2026-09-28', repeat: { freq: 'weekly', interval: 1, mode: 'fixed' } });
@@ -62,6 +75,11 @@ describe('repeats', () => {
 	it('counts from completion when mode is after', () => {
 		const t = todo({ when: '2026-09-01', repeat: { freq: 'daily', interval: 3, mode: 'after' } });
 		expect(nextOccurrence(t, td)).toBe('2026-10-15');
+	});
+	it('keeps the reminder on the next copy', () => {
+		const repeat = { freq: 'daily', interval: 1, mode: 'fixed' } as const;
+		const next = nextCopy(todo({ when: td, reminder: '08:00', repeat }), td, 1);
+		expect(next).toMatchObject({ when: '2026-10-13', reminder: '08:00' });
 	});
 	it('moves the deadline with the date and resets the checklist', () => {
 		const t = todo({

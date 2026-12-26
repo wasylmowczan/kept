@@ -18,6 +18,16 @@ export const dateIn = (timeZone: string, at = new Date()) => {
 	const part = (type: string) => parts.find((p) => p.type === type)!.value;
 	return `${part('year')}-${part('month')}-${part('day')}`;
 };
+/** The time at a moment in another time zone, as 'HH:MM'. */
+export const timeIn = (timeZone: string, at = new Date()) =>
+	new Intl.DateTimeFormat('en-GB', {
+		timeZone,
+		hour: '2-digit',
+		minute: '2-digit',
+		hourCycle: 'h23'
+	}).format(at);
+/** The time now, as 'HH:MM'. */
+export const clock = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export const addDays = (s: string, n: number) => {
 	const d = pd(s);
 	d.setDate(d.getDate() + n);
@@ -94,8 +104,8 @@ export function relLabel(s: string, base = today()) {
 }
 
 export type Parsed =
-	| { date: string; evening?: boolean; someday?: never }
-	| { someday: true; date?: never; evening?: never };
+	| { date: string; evening?: boolean; reminder?: string; someday?: never }
+	| { someday: true; date?: never; evening?: never; reminder?: never };
 
 const DAYS: Record<string, number> = {
 	sun: 0,
@@ -149,16 +159,57 @@ function mk(y: number, m: number, d: number) {
 	return x.getMonth() === ((m % 12) + 12) % 12 && x.getDate() === d ? ds(x) : null;
 }
 
-/**
- * today, tonight, tmr, someday, fri, next fri, next week, weekend, eom,
- * in 3 days, 2w, +5, 24 dec, dec 24, 24.12, 24/12/2027, 2026-12-24, 24th
- */
-export function parseNL(input: string, base = today()): Parsed | null {
-	const s = String(input || '')
+// 17:30, 5:30pm, 8pm, noon, and with "at" also a bare hour: at 17
+const TIME = String.raw`(?:(?:at |@ ?)?(?:(\d{1,2}):(\d{2}) ?(am|pm)?|(\d{1,2}) ?(am|pm)|(noon))|(?:at |@ ?)(\d{1,2}))`;
+const TIME_LAST = new RegExp(`^(?:(.*?) )?${TIME}$`);
+const TIME_FIRST = new RegExp(`^${TIME} (.*)$`);
+
+/** Reads the groups of TIME. */
+function toTime([h1, min, half1, h2, half2, noon, h3]: (string | undefined)[]) {
+	if (noon) return '12:00';
+	const half = half1 ?? half2;
+	let h = Number(h1 ?? h2 ?? h3);
+	const m = Number(min ?? 0);
+	if (half && (h < 1 || h > 12)) return null;
+	if (half) h = (h % 12) + (half === 'pm' ? 12 : 0);
+	return h < 24 && m < 60 ? `${pad(h)}:${pad(m)}` : null;
+}
+
+const tidy = (input: string) =>
+	String(input || '')
 		.trim()
 		.toLowerCase()
 		.replace(/\s+/g, ' ')
 		.replace(/,/g, '');
+
+/** A time on its own, like "17:30" or "8pm", as 'HH:MM'. */
+export function parseTime(input: string): string | null {
+	const m = tidy(input).match(TIME_LAST);
+	return m && !m[1] ? toTime(m.slice(2)) : null;
+}
+
+/**
+ * A date as in `parseDate`, with a time before or after it if there is to be a reminder: "fri 8pm",
+ * "tomorrow at 17:30". A time alone is the next time the clock says so; `now` is what it says now.
+ */
+export function parseNL(input: string, base = today(), now = clock()): Parsed | null {
+	const s = tidy(input).replace(/^(\d{4}-\d{2}-\d{2})t(?=\d)/, '$1 ');
+	const last = s.match(TIME_LAST);
+	const first = last ? null : s.match(TIME_FIRST);
+	if (!last && !first) return parseDate(s, base);
+	const reminder = toTime(last ? last.slice(2) : first!.slice(1, -1));
+	if (!reminder) return null;
+	const rest = last ? last[1] : first!.at(-1);
+	if (!rest) return { date: reminder > now ? base : addDays(base, 1), reminder };
+	const day = parseDate(rest, base);
+	return day?.date ? { ...day, reminder } : null;
+}
+
+/**
+ * today, tonight, tmr, someday, fri, next fri, next week, weekend, eom,
+ * in 3 days, 2w, +5, 24 dec, dec 24, 24.12, 24/12/2027, 2026-12-24, 24th
+ */
+function parseDate(s: string, base: string): Parsed | null {
 	if (!s) return null;
 	let m: RegExpMatchArray | null;
 	if (/^(tod|today|now)$/.test(s)) return { date: base };
@@ -248,6 +299,6 @@ export function parseNL(input: string, base = today()): Parsed | null {
 export function nlLabel(p: Parsed | null) {
 	if (!p) return '';
 	if (p.someday) return 'Someday';
-	if (p.evening) return 'This Evening';
-	return `${fmtLong(p.date!)} · ${relLabel(p.date!)}`;
+	const day = p.evening ? 'This Evening' : `${fmtLong(p.date)} · ${relLabel(p.date)}`;
+	return p.reminder ? `${day} · ${p.reminder}` : day;
 }
