@@ -55,6 +55,19 @@
 			pos = { left, top };
 		});
 	});
+
+	/** Moves up when it grows, so that its buttons stay on screen. */
+	$effect(() => {
+		if (!el) return;
+		const box = el;
+		const grown = new ResizeObserver(() => {
+			if (!pos || pos === 'sheet') return;
+			const top = Math.max(8, Math.min(pos.top, innerHeight - box.offsetHeight - 8));
+			if (top !== pos.top) pos = { ...pos, top };
+		});
+		grown.observe(box);
+		return () => grown.disconnect();
+	});
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->

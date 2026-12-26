@@ -19,8 +19,8 @@ import {
 	list,
 	projectWhen,
 	reminderOf,
-	repeatLabel,
 	reopen,
+	reschedule,
 	scheduled,
 	whenFields,
 	type Data,
@@ -28,6 +28,7 @@ import {
 	type View,
 	type WhenChoice
 } from '../model';
+import { isPaused, repeatLabel } from '../repeat';
 import { docOf } from '../trash';
 import { PROJECT_DEFAULTS, TODO_DEFAULTS, type Todo } from '../types';
 import type { getAuth } from './auth';
@@ -39,7 +40,16 @@ import { InvalidBody, parseProject, parseTodo } from './validate';
 /** Something the assistant can put right. It gets to see the message. */
 class ToolError extends Error {}
 
-const LISTS = ['inbox', 'today', 'upcoming', 'anytime', 'someday', 'logbook', 'notes'] as const;
+const LISTS = [
+	'inbox',
+	'today',
+	'upcoming',
+	'anytime',
+	'someday',
+	'logbook',
+	'notes',
+	'repeating'
+] as const;
 
 // ------------------------------------------------------------ reading
 
@@ -99,6 +109,7 @@ function brief(s: Snapshot, t: T) {
 		completed_on: completedOn(s, t.completedAt),
 		in_progress: t.inProgress && isOpen(t),
 		repeats: repeatLabel(t.repeat),
+		repeat_paused: isPaused(t),
 		checklist: t.checklist.length ? `${done} of ${t.checklist.length} done` : null,
 		has_notes: !!t.notes.trim()
 	});
@@ -322,10 +333,11 @@ function edited(s: Snapshot, t: Todo, e: Edit): Todo {
 				home && (home.type === 'project' ? { projectId: home.id } : { areaId: home.id })
 			)
 		);
+		if (loose) next.repeat = reschedule(t, { when: null }).repeat ?? t.repeat;
 		// Naming the project it is already in is no reason to take it from under its heading.
 		if (next.projectId === t.projectId) next.headingId = t.headingId;
 	}
-	if (e.when !== undefined) Object.assign(next, whenFields(parseWhen(e.when, s)));
+	if (e.when !== undefined) Object.assign(next, reschedule(t, whenFields(parseWhen(e.when, s))));
 	if (e.reminder !== undefined) {
 		next.reminder = parseReminder(e.reminder);
 		if (next.reminder && !scheduled(next))
@@ -371,6 +383,7 @@ const INSTRUCTIONS = `Kept is the user's to-do app. Items are to-dos, or notes t
 "when" is the day the user plans to do something; "deadline" is the day it must be done by. Only set a deadline if the user says there is one.
 "reminder" is a time on the day in "when" at which the user gets a notification.
 Today holds everything planned for today or earlier, and what is due. Anytime holds what has no date, Someday what is parked.
+Repeating holds every to-do that repeats. Moving one to another date does not change its schedule. A paused one stays out of the date lists until it gets a new date.
 A new to-do without a date, project or area goes to the Inbox.
 Refer to items by title when talking to the user; ids are only for these tools.`;
 

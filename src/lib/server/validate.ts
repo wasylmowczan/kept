@@ -7,6 +7,7 @@ import {
 	type Kind,
 	type Project,
 	type Repeat,
+	type RepeatDay,
 	type Status,
 	type Todo
 } from '../types';
@@ -92,11 +93,39 @@ function repeat(o: Obj): Repeat | null {
 	if (!FREQS.includes(r.freq as Repeat['freq'])) fail('repeat.freq is invalid');
 	const interval = Math.round(num(r, 'interval', 1));
 	if (interval < 1 || interval > 365) fail('repeat.interval must be 1–365');
-	return {
+	const out: Repeat = {
 		freq: r.freq as Repeat['freq'],
 		interval,
 		mode: r.mode === 'after' ? 'after' : 'fixed'
 	};
+	const on = r.on == null || out.mode === 'after' ? [] : repeatDays(r.on, out.freq);
+	if (on.length) out.on = on;
+	const day = dateOrNull(r, 'day');
+	if (day) out.day = day;
+	if (r.early != null) out.early = whole(r, 'early', 0, 365);
+	if (r.paused === true) out.paused = true;
+	return out;
+}
+
+function whole(o: Obj, k: string, min: number, max: number): number {
+	const v = o[k];
+	if (!Number.isInteger(v) || (v as number) < min || (v as number) > max)
+		fail(`${k} must be a whole number from ${min} to ${max}`);
+	return v as number;
+}
+
+function repeatDays(v: unknown, freq: Repeat['freq']): RepeatDay[] {
+	if (freq === 'daily') return [];
+	if (!Array.isArray(v) || v.length > 31) fail('repeat.on must be a list of at most 31');
+	return (v as unknown[]).map((raw) => {
+		const d = (raw ?? {}) as Obj;
+		if (freq === 'weekly') return { weekday: whole(d, 'weekday', 0, 6) };
+		const month = freq === 'yearly' ? { month: whole(d, 'month', 1, 12) } : {};
+		const last = (k: string, max: number) => (d[k] === -1 ? -1 : whole(d, k, 1, max));
+		return d.nth == null
+			? { ...month, day: last('day', 31) }
+			: { ...month, nth: last('nth', 4), weekday: whole(d, 'weekday', 0, 6) };
+	});
 }
 
 function when(o: Obj): string | null {

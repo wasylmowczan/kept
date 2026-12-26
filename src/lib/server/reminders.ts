@@ -2,6 +2,7 @@
 // worker.ts.
 import { and, between, eq, isNotNull } from 'drizzle-orm';
 import { dateIn, timeIn } from '../dates';
+import { isPaused } from '../repeat';
 import type { Db } from './db';
 import { pushState, pushSubscriptions, settings, todos } from './db/schema';
 import { newKeys, push, type Keys, type Subscription } from './web-push';
@@ -64,6 +65,7 @@ export async function sendReminders(db: Db, now = Date.now(), retryAfter = [2_00
 			title: todos.title,
 			when: todos.whenDate,
 			reminder: todos.reminder,
+			repeat: todos.repeat,
 			timeZone: settings.timeZone,
 			to: pushSubscriptions
 		})
@@ -80,6 +82,7 @@ export async function sendReminders(db: Db, now = Date.now(), retryAfter = [2_00
 			)
 		);
 	const due = rows.filter((r) => {
+		if (isPaused(r)) return false;
 		const at = `${r.when}T${r.reminder}`;
 		const zone = r.timeZone ?? 'UTC';
 		return localTime(zone, since) < at && at <= localTime(zone, now);

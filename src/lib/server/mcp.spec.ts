@@ -531,6 +531,26 @@ describe('changing', () => {
 		expect((await ann.sync()).todos.map((t) => t.id)).toEqual(['a']);
 	});
 
+	it('moves one of a series without its schedule, and resumes a paused one with a date', async () => {
+		const td = dateIn(ZONE);
+		const repeat = { freq: 'daily' as const, interval: 7, mode: 'fixed' as const };
+		await ann.put('todos/a', todo({ title: 'Plants', when: td, repeat }));
+		await anns.use('update_item', { id: 'a', when: addDays(td, 2) });
+		expect((await saved('a')).repeat).toEqual({ ...repeat, day: td });
+
+		await ann.put(
+			'todos/a',
+			todo({ title: 'Plants', when: td, repeat: { ...repeat, paused: true } })
+		);
+		expect((await anns.use('list_items', { list: 'today' })).total).toBe(0);
+		const r = await anns.use('list_items', { list: 'repeating' });
+		expect(r.groups).toMatchObject([
+			{ group: 'Paused', items: [{ repeats: 'Every 7 days', repeat_paused: true }] }
+		]);
+		await anns.use('update_item', { id: 'a', when: 'today' });
+		expect((await anns.use('list_items', { list: 'today' })).total).toBe(1);
+	});
+
 	it('moves deleted items to the Trash', async () => {
 		await ann.put('todos/a', todo({ title: 'Oops' }));
 		await anns.use('delete_item', { id: 'a' });

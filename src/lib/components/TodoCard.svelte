@@ -2,7 +2,8 @@
 	import { untrack } from 'svelte';
 	import { focusOnMount } from '../focus';
 	import { fmtShort, isDate } from '../dates';
-	import { isNote, isSomeday, reminderOf, repeatLabel, scheduled, type T } from '../model';
+	import { isNote, isSomeday, reminderOf, scheduled, type T } from '../model';
+	import { isPaused, repeatLabel } from '../repeat';
 	import { completeTodo, deleteTodo, patch, setType, setWhen, uid } from '../store.svelte';
 	import { ui } from '../ui.svelte';
 	import Check from './Check.svelte';
@@ -124,7 +125,9 @@
 				{#if t.repeat}
 					<span class="chip">
 						<button class="chip-btn" onclick={(e) => openPop('repeat', e)}
-							><Icon n="repeat" cls="sm" />{repeatLabel(t.repeat)}</button
+							><Icon n="repeat" cls="sm" />{isPaused(t) ? 'Paused: ' : ''}{repeatLabel(
+								t.repeat
+							)}</button
 						>
 						<button
 							class="x"

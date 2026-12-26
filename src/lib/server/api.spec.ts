@@ -4,6 +4,7 @@ import {
 	HEADING_DEFAULTS,
 	PROJECT_DEFAULTS,
 	TODO_DEFAULTS,
+	type Repeat,
 	type TrashResponse
 } from '../types';
 import { TOMBSTONE_TTL } from './db';
@@ -152,6 +153,23 @@ describe('saving', () => {
 		expect(res.areas[0]).toMatchObject({ id: 'a1', ...area });
 	});
 
+	it.each<Repeat>([
+		{ freq: 'weekly', interval: 1, mode: 'fixed', on: [{ weekday: 0 }, { weekday: 5 }] },
+		{
+			freq: 'monthly',
+			interval: 2,
+			mode: 'fixed',
+			on: [{ day: -1 }, { nth: 1, weekday: 1 }],
+			day: '2026-12-31',
+			early: 3,
+			paused: true
+		},
+		{ freq: 'yearly', interval: 1, mode: 'fixed', on: [{ month: 2, day: 29 }], early: 0 }
+	])('keeps every part of a repeat rule: $freq', async (repeat) => {
+		await ann.put('todos/t', { ...todo('Bins'), repeat });
+		expect((await ann.sync()).todos[0].repeat).toEqual(repeat);
+	});
+
 	it('brings a deleted item back when it is saved again (undo)', async () => {
 		await ann.put('todos/a', todo('Back'));
 		await ann.del('todos/a');
@@ -173,6 +191,21 @@ describe('saving', () => {
 		['a checklist item without an id', 'todos/a', { checklist: [{ title: 'x' }] }, 400],
 		['an unknown repeat', 'todos/a', { repeat: { freq: 'hourly', interval: 1 } }, 400],
 		['a repeat interval of zero', 'todos/a', { repeat: { freq: 'daily', interval: 0 } }, 400],
+		...[
+			{ freq: 'weekly', on: [{ weekday: 7 }] },
+			{ freq: 'weekly', on: 'mon' },
+			{ freq: 'monthly', on: [{ day: 0 }] },
+			{ freq: 'monthly', on: [{ nth: 5, weekday: 1 }] },
+			{ freq: 'monthly', on: [null] },
+			{ freq: 'yearly', on: [{ day: 1 }] },
+			{ freq: 'daily', early: -1 },
+			{ freq: 'daily', day: 'monday' }
+		].map((repeat): [string, string, object, number] => [
+			`the repeat ${JSON.stringify(repeat)}`,
+			'todos/a',
+			{ repeat },
+			400
+		]),
 		['a project id that is not an id', 'todos/a', { projectId: 'no spaces' }, 400],
 		['a project start that is not a date', 'projects/a', { when: 'soon' }, 400],
 		['a bad project deadline', 'projects/a', { deadline: 'soon' }, 400],

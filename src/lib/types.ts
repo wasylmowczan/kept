@@ -14,11 +14,30 @@ export interface ChecklistItem {
 	done: boolean;
 }
 
+/**
+ * A day a repeat falls on. Weekly: a weekday, 0 for Sunday. Monthly: a day (-1 for the last one), or
+ * the nth weekday (-1 for the last one). Yearly: like monthly, with a month from 1 to 12.
+ */
+export interface RepeatDay {
+	month?: number;
+	day?: number;
+	nth?: number;
+	weekday?: number;
+}
+
 export interface Repeat {
 	freq: 'daily' | 'weekly' | 'monthly' | 'yearly';
 	interval: number;
 	/** 'fixed' keeps the schedule; 'after' counts from the completion day. */
 	mode: 'fixed' | 'after';
+	/** The days of a fixed schedule. Rules from before this existed follow the to-do's date. */
+	on?: RepeatDay[];
+	/** The day of the schedule this copy stands for. It stays when only this copy is moved. */
+	day?: string;
+	/** The repeat day is the deadline, and the to-do shows up this many days before it. */
+	early?: number;
+	/** Out of the date lists until it is resumed. */
+	paused?: true;
 }
 
 export interface Todo {

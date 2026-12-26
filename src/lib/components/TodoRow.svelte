@@ -10,11 +10,11 @@
 		isSomeday,
 		isToday,
 		reminderOf,
-		repeatLabel,
 		scheduled,
 		type Section,
 		type T
 	} from '../model';
+	import { isPaused, repeatLabel } from '../repeat';
 	import { completeTodo, data } from '../store.svelte';
 	import { startTouchSwipe } from '../swipe';
 	import { ui } from '../ui.svelte';
@@ -37,6 +37,9 @@
 				? (data.headings[headingOf(data, t) ?? '']?.title ?? '')
 				: ''
 	);
+	const paused = $derived(isPaused(t));
+	/** In the list of what repeats, this says how. */
+	const rule = $derived(ui.view.type === 'repeating' ? repeatLabel(t.repeat) : '');
 	const clDone = $derived(t.checklist.filter((c) => c.done).length);
 	const draggable = $derived(s.dnd && (open || !!s.board));
 	function onclick(e: MouseEvent) {
@@ -88,10 +91,13 @@
 			{#if open && isEvening(t, td) && s.key !== 'evening'}
 				<span class="moon" title="This Evening"><Icon n="moon" cls="sm" /></span>
 			{/if}
-			{#if s.showWhen && open && scheduled(t) && t.when! > td}
+			{#if s.showWhen && open && !paused && scheduled(t) && t.when! > td}
 				<span class="whenchip">{fmtShort(t.when!)}</span>
 			{/if}
-			{#if s.showWhen && open && isSomeday(t) && ui.view.type !== 'someday'}
+			{#if s.showWhen && open && paused && s.key !== 'paused'}
+				<span class="whenchip">Paused</span>
+			{/if}
+			{#if s.showWhen && open && !paused && isSomeday(t) && ui.view.type !== 'someday'}
 				<span class="whenchip">Someday</span>
 			{/if}
 			<span class="row-title" class:ph={!t.title}
@@ -115,10 +121,11 @@
 			{#each t.tags as g (g)}<span class="mini-tag">{g}</span>{/each}
 		</div>
 		{#if preview}<div class="row-sub note-prev">{preview}</div>{/if}
-		{#if home}<div class="row-sub">{home}</div>{/if}
+		{#if rule}<div class="row-sub rule">{home ? `${rule} · ${home}` : rule}</div>
+		{:else if home}<div class="row-sub">{home}</div>{/if}
 	</div>
 	<div class="row-right">
-		{#if open && isDate(t.deadline)}<DeadlineTag d={t.deadline} />{/if}
+		{#if open && !paused && isDate(t.deadline)}<DeadlineTag d={t.deadline} />{/if}
 	</div>
 </div>
 
