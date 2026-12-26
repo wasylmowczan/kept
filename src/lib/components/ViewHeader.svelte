@@ -124,6 +124,11 @@
 				? 'Deadline: ' + fmtShort(p.deadline)
 				: 'Deadline'}
 		</button>
+		{#if p.view !== 'board'}
+			<button class="pill" title="New heading (H)" onclick={() => ui.newHeading()}
+				><Icon n="heading" cls="sm" />New heading</button
+			>
+		{/if}
 		<button class="pill" onclick={() => ui.newNote()}><Icon n="note" cls="sm" />New note</button>
 		<button
 			class="pill"

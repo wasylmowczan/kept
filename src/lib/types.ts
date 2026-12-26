@@ -1,7 +1,7 @@
 // Shared between the browser and the Worker.
 
-export type Kind = 'todos' | 'projects' | 'areas';
-export const KINDS: Kind[] = ['todos', 'projects', 'areas'];
+export type Kind = 'todos' | 'projects' | 'areas' | 'headings';
+export const KINDS: Kind[] = ['todos', 'projects', 'areas', 'headings'];
 
 export type Status = 'open' | 'done' | 'canceled';
 
@@ -32,6 +32,8 @@ export interface Todo {
 	deadline: string | null;
 	projectId: string | null;
 	areaId: string | null;
+	/** The heading it is under. Only counts while that heading is in the same project. */
+	headingId: string | null;
 	inbox: boolean;
 	tags: string[];
 	checklist: ChecklistItem[];
@@ -65,10 +67,21 @@ export interface Area {
 	createdAt: number;
 }
 
+/** Names a group of to-dos inside a project. */
+export interface Heading {
+	title: string;
+	projectId: string;
+	order: number;
+	createdAt: number;
+	/** An archived heading is out of the way, but comes back as soon as it has an open to-do. */
+	archivedAt: number | null;
+}
+
 export interface DocMap {
 	todos: Todo;
 	projects: Project;
 	areas: Area;
+	headings: Heading;
 }
 
 export type WithId<T> = T & { id: string };
@@ -86,6 +99,7 @@ export interface SyncResponse {
 	todos: SyncRow<'todos'>[];
 	projects: SyncRow<'projects'>[];
 	areas: SyncRow<'areas'>[];
+	headings: SyncRow<'headings'>[];
 }
 
 /** What the Trash endpoint returns: deleted rows, whose `updatedAt` is when they were deleted. */
@@ -100,6 +114,7 @@ export const TODO_DEFAULTS: Todo = {
 	deadline: null,
 	projectId: null,
 	areaId: null,
+	headingId: null,
 	inbox: false,
 	tags: [],
 	checklist: [],
@@ -127,10 +142,19 @@ export const PROJECT_DEFAULTS: Project = {
 
 export const AREA_DEFAULTS: Area = { title: '', order: 0, createdAt: 0 };
 
+export const HEADING_DEFAULTS: Heading = {
+	title: '',
+	projectId: '',
+	order: 0,
+	createdAt: 0,
+	archivedAt: null
+};
+
 export const DEFAULTS: { [K in Kind]: DocMap[K] } = {
 	todos: TODO_DEFAULTS,
 	projects: PROJECT_DEFAULTS,
-	areas: AREA_DEFAULTS
+	areas: AREA_DEFAULTS,
+	headings: HEADING_DEFAULTS
 };
 
 /** An assistant that may use a person's to-dos through /mcp. */

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	activeHeadings,
 	buildView,
+	headingOf,
+	homeFields,
 	homeOf,
 	homeView,
 	isAnytime,
@@ -10,6 +13,7 @@ import {
 	nextOccurrence,
 	placeAmong,
 	placeArea,
+	placeHeading,
 	placeProject,
 	projectsIn,
 	projStats,
@@ -17,7 +21,13 @@ import {
 	stepProject,
 	type Data
 } from './model';
-import { AREA_DEFAULTS, PROJECT_DEFAULTS, TODO_DEFAULTS, type Todo } from './types';
+import {
+	AREA_DEFAULTS,
+	HEADING_DEFAULTS,
+	PROJECT_DEFAULTS,
+	TODO_DEFAULTS,
+	type Todo
+} from './types';
 
 const td = '2026-10-12';
 const todo = (o: Partial<Todo>): Todo => ({ ...TODO_DEFAULTS, ...o });
@@ -69,6 +79,7 @@ describe('repeats', () => {
 describe('buildView', () => {
 	const data: Data = {
 		areas: { home: { ...AREA_DEFAULTS, title: 'Home', order: 1 } },
+		headings: {},
 		projects: { p1: { ...PROJECT_DEFAULTS, title: 'Garden', areaId: 'home', order: 1 } },
 		todos: {
 			a: todo({ title: 'Inbox item', inbox: true, order: 1 }),
@@ -124,6 +135,7 @@ describe('buildView', () => {
 describe('project board', () => {
 	const board: Data = {
 		areas: {},
+		headings: {},
 		projects: { p: { ...PROJECT_DEFAULTS, title: 'App', view: 'board' } },
 		todos: {
 			a: todo({ title: 'Idea', projectId: 'p', order: 2 }),
@@ -162,6 +174,7 @@ describe('project board', () => {
 describe('notes', () => {
 	const data: Data = {
 		areas: { home: { ...AREA_DEFAULTS, title: 'Home', order: 1 } },
+		headings: {},
 		projects: { p: { ...PROJECT_DEFAULTS, title: 'App', view: 'board', order: 1 } },
 		todos: {
 			a: todo({ title: 'Task', projectId: 'p', order: 1 }),
@@ -213,6 +226,7 @@ describe('placing projects', () => {
 	const make = (orders: Record<string, [string | null, number]>): Data => ({
 		todos: {},
 		areas: { a: { ...AREA_DEFAULTS, title: 'A' }, b: { ...AREA_DEFAULTS, title: 'B' } },
+		headings: {},
 		projects: Object.fromEntries(
 			Object.entries(orders).map(([id, [areaId, order]]) => [
 				id,
@@ -252,6 +266,7 @@ describe('placing areas', () => {
 	const make = (orders: Record<string, number>): Data => ({
 		todos: {},
 		projects: {},
+		headings: {},
 		areas: Object.fromEntries(
 			Object.entries(orders).map(([id, order]) => [id, { ...AREA_DEFAULTS, order }])
 		)
@@ -298,6 +313,7 @@ describe('placing several items', () => {
 describe('groups by project and area', () => {
 	const data: Data = {
 		areas: { home: { ...AREA_DEFAULTS, title: 'Home', order: 1 } },
+		headings: {},
 		projects: { p1: { ...PROJECT_DEFAULTS, title: 'Garden', areaId: 'home', order: 1 } },
 		todos: {
 			a: todo({ order: 1 }),
@@ -309,9 +325,9 @@ describe('groups by project and area', () => {
 		const s = buildView(data, { type: 'anytime' }, td, opts()).sections;
 		expect(new Set(s.map((x) => x.scope)).size).toBe(1);
 		expect(s.map(homeOf)).toEqual([
-			{ projectId: null, areaId: null, inbox: false },
-			{ projectId: null, areaId: 'home', inbox: false },
-			{ projectId: 'p1', areaId: null, inbox: false }
+			{ projectId: null, areaId: null, headingId: null, inbox: false },
+			{ projectId: null, areaId: 'home', headingId: null, inbox: false },
+			{ projectId: 'p1', areaId: null, headingId: null, inbox: false }
 		]);
 	});
 });
@@ -324,6 +340,7 @@ describe('moving lists step by step', () => {
 	});
 	const data: Data = {
 		areas: { x: { ...AREA_DEFAULTS, order: 1 }, y: { ...AREA_DEFAULTS, order: 2 } },
+		headings: {},
 		projects: { loose: project(null, 1), a: project('x', 1), b: project('x', 2) },
 		todos: {}
 	};
@@ -338,5 +355,96 @@ describe('moving lists step by step', () => {
 		expect(stepArea(data, 'x', 1)).toBe(1);
 		expect(stepArea(data, 'x', -1)).toBeNull();
 		expect(stepArea(data, 'y', 1)).toBeNull();
+	});
+});
+
+describe('headings', () => {
+	const heading = (title: string, order: number, o = {}) => ({
+		...HEADING_DEFAULTS,
+		projectId: 'p',
+		title,
+		order,
+		...o
+	});
+	const make = (): Data => ({
+		areas: {},
+		projects: {
+			p: { ...PROJECT_DEFAULTS, title: 'Trip' },
+			q: { ...PROJECT_DEFAULTS, title: 'Other' }
+		},
+		headings: {
+			pack: heading('Pack', 2),
+			book: heading('Book', 1),
+			old: heading('Old', 3, { archivedAt: 5 }),
+			far: heading('Far', 1, { projectId: 'q' })
+		},
+		todos: {
+			a: todo({ title: 'Socks', projectId: 'p', headingId: 'pack', order: 2 }),
+			b: todo({ title: 'Hat', projectId: 'p', headingId: 'pack', order: 1 }),
+			c: todo({ title: 'Loose', projectId: 'p', order: 9 }),
+			d: todo({ title: 'Lost', projectId: 'p', headingId: 'gone', order: 10 }),
+			e: todo({ title: 'Stray', projectId: 'p', headingId: 'far', order: 11 }),
+			f: todo({
+				title: 'Past',
+				projectId: 'p',
+				headingId: 'old',
+				status: 'done',
+				completedAt: 5
+			}),
+			n: todo({ title: 'Info', projectId: 'p', headingId: 'pack', type: 'note' })
+		}
+	});
+	const groups = (data: Data, o = opts()) =>
+		buildView(data, { type: 'project', id: 'p' }, td, o)
+			.sections.filter((s) => s.title !== 'Notes')
+			.map((s) => [s.title ?? '', s.items.map((t) => t.title)]);
+
+	it('group a project in order, after the to-dos without a heading', () => {
+		expect(groups(make())).toEqual([
+			['', ['Loose', 'Lost', 'Stray']],
+			['Book', []],
+			['Pack', ['Hat', 'Socks']]
+		]);
+	});
+	it('share one scope, so to-dos can be dragged between them', () => {
+		const s = buildView(make(), { type: 'project', id: 'p' }, td, opts()).sections.slice(1);
+		expect(new Set(s.map((x) => x.scope)).size).toBe(1);
+		expect(s.map((x) => x.heading)).toEqual([null, 'book', 'pack']);
+	});
+	it('are only listed with the logged items once archived', () => {
+		expect(groups(make(), { ...opts(), showLogged: true }).slice(3)).toEqual([['Old', ['Past']]]);
+	});
+	it('come back from the archive with an open to-do', () => {
+		const data = make();
+		data.todos.f.status = 'open';
+		expect(groups(data).at(-1)).toEqual(['Old', ['Past']]);
+		expect(activeHeadings(data, 'p').map((h) => h.title)).toEqual(['Book', 'Pack', 'Old']);
+	});
+	it('only count in their own project, and never for notes', () => {
+		const data = make();
+		expect(['a', 'c', 'd', 'e', 'n'].map((id) => headingOf(data, data.todos[id]))).toEqual([
+			'pack',
+			null,
+			null,
+			null,
+			null
+		]);
+	});
+	it('are left behind when a to-do moves', () => {
+		const t = todo({ projectId: 'p', headingId: 'pack' });
+		expect(homeFields(t, { projectId: 'q' }).headingId).toBe(null);
+		expect(homeFields(t, { areaId: 'x' }).headingId).toBe(null);
+		expect(homeFields(t, null).headingId).toBe(null);
+		expect(homeFields(t, { projectId: 'q', headingId: 'far' }).headingId).toBe('far');
+	});
+	it('can be put anywhere among the ones on screen', () => {
+		const data = make();
+		expect(placeHeading(data, 'pack', 'p', 0).pack).toBeLessThan(1);
+		expect(placeHeading(data, 'book', 'p', 1).book).toBeGreaterThan(2);
+	});
+	it('are ignored by the board', () => {
+		const data = make();
+		data.projects.p.view = 'board';
+		expect(groups(data)[0]).toEqual(['To Do', ['Hat', 'Socks', 'Loose', 'Lost', 'Stray']]);
 	});
 });

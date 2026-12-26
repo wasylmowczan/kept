@@ -4,6 +4,7 @@
 	import { data, patch } from '../../store.svelte';
 	import { ui, type Pop } from '../../ui.svelte';
 	import DeadlinePop from './DeadlinePop.svelte';
+	import HeadingPop from './HeadingPop.svelte';
 	import MovePop from './MovePop.svelte';
 	import NewListPop from './NewListPop.svelte';
 	import ProjAreaPop from './ProjAreaPop.svelte';
@@ -20,6 +21,8 @@
 	const t = $derived(todoId && data.todos[todoId] ? { ...data.todos[todoId], id: todoId } : null);
 	const projectId = $derived('project' in pop && pop.project ? pop.project : null);
 
+	const headingId = $derived('heading' in pop ? pop.heading : null);
+
 	let el: HTMLDivElement | undefined = $state();
 	let pos = $state<{ left: number; top: number } | 'sheet' | null>(null);
 	/** Grows out of the control that opened it. */
@@ -29,6 +32,7 @@
 		void pop.type;
 		void todoId;
 		void projectId;
+		void headingId;
 		pos = null;
 		void tick().then(() => {
 			if (!el) return;
@@ -88,6 +92,8 @@
 			<MovePop {t} {ids} {close} />
 		{:else if pop.type === 'projArea' && projectId && data.projects[projectId]}
 			<ProjAreaPop pid={projectId} {close} />
+		{:else if headingId}
+			<HeadingPop hid={headingId} {close} />
 		{:else if pop.type === 'newlist'}
 			<NewListPop {close} />
 		{/if}

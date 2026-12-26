@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { today } from '#lib/dates.ts';
-	import { allTags, byOrder, list, projectsIn } from '#lib/model.ts';
+	import { allTags, byOrder, headingsIn, isArchived, list, projectsIn } from '#lib/model.ts';
 	import { startAdd } from '#lib/drag.ts';
 	import { capture, play } from '#lib/motion.ts';
 	import { listenForSwipes } from '#lib/swipe.ts';
@@ -64,7 +64,8 @@
 	);
 	const loggedCount = $derived(
 		v.type === 'project'
-			? Object.values(data.todos).filter((t) => t.projectId === v.id && t.status !== 'open').length
+			? Object.values(data.todos).filter((t) => t.projectId === v.id && t.status !== 'open')
+					.length + headingsIn(data, v.id).filter((h) => isArchived(data, h.id)).length
 			: 0
 	);
 	const viewKey = $derived(v.type + ('id' in v ? v.id : 'tag' in v ? v.tag : ''));
@@ -171,7 +172,7 @@
 					{#if v.type === 'trash'}<Trash />{/if}
 					{#if !anyItems && built.empty}
 						<div class="empty"><b>{built.empty[0]}</b>{built.empty[1]}</div>
-					{:else if !anyItems && !built.board && (v.type === 'project' || v.type === 'area')}
+					{:else if !anyItems && !built.board && !built.sections.some((s) => s.heading) && (v.type === 'project' || v.type === 'area')}
 						<div class="empty">
 							<b>No to-dos yet</b>Press N or the + button to add the first one.
 						</div>

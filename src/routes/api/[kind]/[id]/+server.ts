@@ -1,14 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import { getDb, softDelete, upsert } from '#lib/server/db/index.ts';
-import {
-	InvalidBody,
-	isId,
-	isKind,
-	parseArea,
-	parseProject,
-	parseTodo
-} from '#lib/server/validate.ts';
+import { InvalidBody, isId, isKind, parsers } from '#lib/server/validate.ts';
 import type { RequestHandler } from './$types';
 
 const MAX_BODY = 256 * 1024;
@@ -31,9 +24,7 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
 		return bad('Body must be an object');
 
 	try {
-		const o = body as Record<string, unknown>;
-		const doc =
-			kind === 'todos' ? parseTodo(o) : kind === 'projects' ? parseProject(o) : parseArea(o);
+		const doc = parsers[kind](body as Record<string, unknown>);
 		const updatedAt = await upsert(getDb(env.DB), locals.user!.id, kind, id, doc);
 		return json({ updatedAt });
 	} catch (e) {

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Section } from '../model';
+	import { data } from '../store.svelte';
 	import { ui } from '../ui.svelte';
+	import HeadingBar from './HeadingBar.svelte';
 	import Icon from './Icon.svelte';
 	import Pie from './Pie.svelte';
 	import ProjectRow from './ProjectRow.svelte';
@@ -13,7 +15,8 @@
 	);
 	const show = $derived(
 		items.length > 0 ||
-			s.keepEmpty ||
+			// With a tag chosen, headings without a match only get in the way.
+			(s.keepEmpty && !(s.heading && ui.tagFilter)) ||
 			!!s.projectsList?.length ||
 			!!s.loggedProjects?.length ||
 			s.section === 'today'
@@ -27,7 +30,9 @@
 				<span class="daynum">{s.day.num}</span><span>{s.day.label}</span>
 			</div>
 		{/if}
-		{#if s.title}
+		{#if s.heading}
+			<HeadingBar id={s.heading} title={data.headings[s.heading]?.title ?? ''} archived={!s.dnd} />
+		{:else if s.title}
 			{#if s.link}
 				<button class="sec-h link" data-flip={'h:' + s.key} onclick={() => ui.go(s.link!)}>
 					{#if s.pie}<Pie pid={s.pie} size={14} />{/if}{#if s.areaIcon}<Icon

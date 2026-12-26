@@ -1,9 +1,11 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import {
 	AREA_DEFAULTS,
+	HEADING_DEFAULTS,
 	PROJECT_DEFAULTS,
 	TODO_DEFAULTS,
 	type Area,
+	type Heading,
 	type Project,
 	type SyncResponse,
 	type Todo
@@ -17,6 +19,7 @@ type Seed = {
 	todos?: Record<string, Partial<Todo>>;
 	projects?: Record<string, Partial<Project>>;
 	areas?: Record<string, Partial<Area>>;
+	headings?: Record<string, Partial<Heading>>;
 };
 
 /** Things that are only on screen while something moves. None may stay behind. */
@@ -36,6 +39,9 @@ export class Kept {
 			),
 			...Object.entries(seed.projects ?? {}).map(([id, p], i) =>
 				put(`projects/${id}`, { ...PROJECT_DEFAULTS, title: id, ...n(i), ...p })
+			),
+			...Object.entries(seed.headings ?? {}).map(([id, h], i) =>
+				put(`headings/${id}`, { ...HEADING_DEFAULTS, title: id, ...n(i), ...h })
 			),
 			...Object.entries(seed.todos ?? {}).map(([id, t], i) =>
 				put(`todos/${id}`, { ...TODO_DEFAULTS, title: id, ...n(i), ...t })

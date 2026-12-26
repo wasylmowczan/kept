@@ -24,7 +24,7 @@
 		key: string;
 		label: string;
 		kind: string;
-		icon: 'view' | 'area' | 'project' | 'tag' | 'todo' | 'note' | 'logged';
+		icon: 'view' | 'area' | 'project' | 'heading' | 'tag' | 'todo' | 'note' | 'logged';
 		ref: string;
 		go: () => void;
 	};
@@ -65,6 +65,18 @@
 					icon: 'project',
 					ref: p.id,
 					go: go({ type: 'project', id: p.id })
+				});
+		});
+		list(data, 'headings').forEach((h) => {
+			const p = data.projects[h.projectId];
+			if (p && h.title.toLowerCase().includes(ql))
+				out.push({
+					key: 'h' + h.id,
+					label: h.title,
+					kind: `Heading in ${p.title || 'New Project'}`,
+					icon: 'heading',
+					ref: h.id,
+					go: () => void ui.revealHeading(h.id)
 				});
 		});
 		const tq = ql.replace(/^#/, '');
@@ -116,7 +128,7 @@
 			<input
 				id="find-in"
 				{@attach focusOnMount()}
-				placeholder="Quick Find: lists, projects, tags, to-dos, notes"
+				placeholder="Quick Find: lists, projects, headings, tags, to-dos, notes"
 				value={q}
 				oninput={(e) => {
 					q = e.currentTarget.value;
@@ -147,6 +159,7 @@
 					{#if r.icon === 'view'}<ViewIcon v={r.ref as BuiltinView} />
 					{:else if r.icon === 'project'}<Pie pid={r.ref} />
 					{:else if r.icon === 'area'}<Icon n="area" />
+					{:else if r.icon === 'heading'}<Icon n="heading" />
 					{:else if r.icon === 'tag'}<Icon n="tag" />
 					{:else if r.icon === 'note'}<span class="ic-wrap" style:color="var(--c-notes)"
 							><Icon n="note" /></span

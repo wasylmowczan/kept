@@ -2,10 +2,12 @@
 import { tick } from 'svelte';
 import { today } from './dates';
 import {
+	activeHeadings,
 	BUILTIN,
 	buildView,
 	homeOf,
 	homeView,
+	isArchived,
 	isBuiltin,
 	isEmptyTodo,
 	isEvening,
@@ -13,6 +15,7 @@ import {
 	isOpen,
 	ordOf,
 	placeAmong,
+	placeHeading,
 	stepArea,
 	stepProject,
 	type OrderField,
@@ -26,6 +29,7 @@ import {
 	deleteTodos,
 	flushKey,
 	moveArea,
+	moveHeading,
 	moveProject,
 	norm,
 	patch,
@@ -48,6 +52,7 @@ export type Pop =
 	| { type: 'when' | 'repeat' | 'move'; id: string; ids?: string[]; rect: DOMRect }
 	| { type: 'deadline'; id?: string; ids?: string[]; project?: string; rect: DOMRect }
 	| { type: 'projArea'; project: string; rect: DOMRect }
+	| { type: 'heading'; heading: string; rect: DOMRect }
 	| { type: 'newlist'; rect: DOMRect };
 
 const VIEW_KEY = 'kept-view';
@@ -83,6 +88,8 @@ class UI {
 	openId = $state<string | null>(null);
 	focusField = $state<'title' | 'tags' | null>(null);
 	pop = $state<Pop | null>(null);
+	/** The heading whose name is being typed. */
+	editHeading = $state<string | null>(null);
 	modal = $state<'find' | 'help' | 'account' | null>(null);
 	navOpen = $state(false);
 	/** Sidebar hidden on wide screens. */
@@ -133,6 +140,7 @@ class UI {
 
 	go = (v: View) => {
 		this.closeCard();
+		if (this.editHeading) this.nameHeading(this.editHeading, '');
 		recentlyDone.clear();
 		pinned.clear();
 		this.rawView = v;
@@ -266,6 +274,8 @@ class UI {
 			if (field === 'todayOrder') todayOrder = val;
 			else order = val;
 			if (this.view.type === 'today' && isEvening(selT, today())) d.evening = true;
+			const s = this.sectionOf(list);
+			if (s?.heading && s.dnd) d.headingId = s.heading;
 		}
 		this.create({ ...d, order, todayOrder, createdAt: now });
 	};
@@ -274,6 +284,55 @@ class UI {
 		const id = uid();
 		put('todos', id, norm('todos', d));
 		this.openTodo(id, 'title');
+	};
+
+	/** New to-do at the end of a heading. */
+	newTodoUnder = (headingId: string) => {
+		this.closeCard();
+		this.sel = null;
+		this.newTodo({ headingId });
+	};
+
+	/** Adds a heading to the project on screen, after the one the selected to-do is under. */
+	newHeading = () => {
+		const v = this.view;
+		if (v.type !== 'project') return toast('Open a project to add a heading to it');
+		if (this.built.board) return toast('Switch the project to List to add a heading');
+		this.closeCard();
+		const ids = activeHeadings(data, v.id).map((h) => h.id);
+		const s = this.built.sections.find((s) => s.dnd && s.items.some((t) => t.id === this.sel));
+		const at = s?.heading !== undefined ? ids.indexOf(s.heading ?? '') + 1 : ids.length;
+		const id = uid();
+		withoutUndo(() => {
+			for (const [x, order] of Object.entries(placeHeading(data, id, v.id, at)))
+				if (x === id)
+					put('headings', id, norm('headings', { projectId: v.id, order, createdAt: Date.now() }));
+				else patch('headings', x, { order });
+		});
+		this.editHeading = id;
+		void tick().then(() =>
+			document.getElementById('heading-' + id)?.scrollIntoView({ block: 'nearest' })
+		);
+	};
+
+	/** Ends the typing of a heading's name. A new one without a name goes away again. */
+	nameHeading = (id: string, text: string) => {
+		if (this.editHeading === id) this.editHeading = null;
+		const h = data.headings[id];
+		if (!h) return;
+		const title = text.trim();
+		if (!h.title) withoutUndo(() => (title ? patch('headings', id, { title }) : dropBlank(id)));
+		else if (title && title !== h.title) patch('headings', id, { title });
+	};
+
+	/** Shows a heading in its project. */
+	revealHeading = async (id: string) => {
+		const h = data.headings[id];
+		if (!h) return;
+		this.go({ type: 'project', id: h.projectId });
+		this.showLogged = isArchived(data, id);
+		await tick();
+		document.getElementById('heading-' + id)?.scrollIntoView({ block: 'center' });
 	};
 
 	/** The section shown in a `.list` element. */
@@ -460,6 +519,10 @@ class UI {
 			case 'm':
 			case 'M':
 				return act((id) => this.popFor('move', id));
+			case 'h':
+			case 'H':
+				e.preventDefault();
+				return this.newHeading();
 			case '#':
 				return act((id) => this.openTodo(id, 'tags'));
 			case 'p':
@@ -530,6 +593,7 @@ function sectionDefaults(s: Section, base: Partial<Todo>): Partial<Todo> {
 	if (s.day) d.when = s.key.slice('up:'.length);
 	if (s.section === 'evening') d.evening = true;
 	if (s.section === 'doing') d.inProgress = true;
+	if (s.heading) d.headingId = s.heading;
 	if (s.link?.type === 'project') d.projectId = s.link.id;
 	if (s.link?.type === 'area') d.areaId = s.link.id;
 	return d;
@@ -566,6 +630,8 @@ export function reorderInto(ids: string[], listEl: HTMLElement, beforeEl: HTMLEl
 				if (s.day) Object.assign(f, { when: s.key.slice('up:'.length), evening: false });
 				// Anytime, Someday, Notes: dropping in another group moves it to that project or area.
 				if (s.group) Object.assign(f, homeOf(s));
+				// A project's list: dropping under another heading moves the to-do there.
+				if (s.heading !== undefined) f.headingId = s.heading;
 				pinned.set(id, s.key);
 			}
 			// Board columns: dropping a card sets its state.
@@ -594,6 +660,25 @@ function nudge(ids: string[], dir: number) {
 function leaveSidebar() {
 	const el = document.activeElement;
 	if (el instanceof HTMLElement && el.closest('.side')) el.blur();
+}
+
+/** Removes a heading that was never given a name, unless something was put under it. */
+function dropBlank(id: string) {
+	if (!Object.values(data.todos).some((t) => t.headingId === id)) remove('headings', id);
+}
+
+/** ⌥↑/↓ on a heading: moves it past its neighbour, together with its to-dos. */
+export async function nudgeHeading(id: string, dir: -1 | 1) {
+	const h = data.headings[id];
+	if (!h) return;
+	const ids = activeHeadings(data, h.projectId).map((x) => x.id);
+	const at = ids.indexOf(id) + dir;
+	if (at < 0 || at >= ids.length) return;
+	moveHeading(id, at);
+	await tick();
+	const el = document.querySelector<HTMLElement>(`[data-heading="${esc(id)}"] button`);
+	el?.focus({ preventScroll: true });
+	el?.scrollIntoView({ block: 'nearest' });
 }
 
 /** ⌥↑/↓ on a project or area in the sidebar. */

@@ -4,13 +4,14 @@
 	const SHORTCUTS: [string, string][] = [
 		['New to-do', 'N'],
 		['New note', '⇧N'],
+		['New heading in a project', 'H'],
 		['Quick Find', '/  or  ⌘K'],
 		['Open selected', 'Enter'],
 		['Close / deselect', 'Esc'],
 		['Select next / previous', '↓ ↑  or  J K'],
 		['Select several', '⇧↑ ⇧↓  or  ⌘ / ⇧ click'],
 		['Select all', '⌘A'],
-		['Move selected, or focused list', '⌥↑ ⌥↓'],
+		['Move selected, or focused list or heading', '⌥↑ ⌥↓'],
 		['Complete', 'X'],
 		['Cancel (on checkbox)', '⌥ click'],
 		['Today', 'T'],
@@ -57,11 +58,13 @@
 			</p>
 			<p>
 				Drag a to-do to reorder it, onto another day in Upcoming, into another project or area in
-				Anytime, Someday and Notes, or onto a list in the sidebar. Select several to drag them
-				together. Drag projects and areas in the sidebar to reorder them, and projects to move them
-				between areas. Checklist items have a handle on the right for reordering. Drag the + button
-				to add a to-do exactly where you drop it. Swipe a to-do right for When or left for Move, and
-				swipe anywhere else with two fingers to hide or show the sidebar.
+				Anytime, Someday and Notes, under another heading in a project, or onto a list in the
+				sidebar. Select several to drag them together. Drag projects and areas in the sidebar to
+				reorder them, and projects to move them between areas. Drag a heading to move it with its
+				to-dos, also onto another project. Checklist items have a handle on the right for
+				reordering. Drag the + button to add a to-do exactly where you drop it. Swipe a to-do right
+				for When or left for Move, and swipe anywhere else with two fingers to hide or show the
+				sidebar.
 			</p>
 		</div>
 	</div>

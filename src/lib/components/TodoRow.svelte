@@ -2,6 +2,7 @@
 	import { fmtShort, isDate } from '../dates';
 	import { startDrag } from '../drag';
 	import {
+		headingOf,
 		homeLabel,
 		isEvening,
 		isNote,
@@ -27,7 +28,14 @@
 	const note = $derived(isNote(t));
 	/** First line of a note's text, shown under its title. */
 	const preview = $derived(note ? (t.notes.trim().split('\n')[0] ?? '') : '');
-	const home = $derived(s.showProject ? homeLabel(data, t) : '');
+	/** Where it belongs, when the list doesn't say: its project, or on a board its heading. */
+	const home = $derived(
+		s.showProject
+			? homeLabel(data, t)
+			: s.board
+				? (data.headings[headingOf(data, t) ?? '']?.title ?? '')
+				: ''
+	);
 	const clDone = $derived(t.checklist.filter((c) => c.done).length);
 	const draggable = $derived(s.dnd && (open || !!s.board));
 	function onclick(e: MouseEvent) {

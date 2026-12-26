@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, today } from './dates';
-import { AREA_DEFAULTS, PROJECT_DEFAULTS, TODO_DEFAULTS, type Todo } from './types';
+import {
+	AREA_DEFAULTS,
+	HEADING_DEFAULTS,
+	PROJECT_DEFAULTS,
+	TODO_DEFAULTS,
+	type Todo
+} from './types';
 
 type Store = typeof import('./store.svelte');
 let s: Store;
@@ -26,6 +32,9 @@ beforeEach(async () => {
 	({ toasts } = await import('./toast.svelte'));
 	s.put('areas', 'home', { ...AREA_DEFAULTS, title: 'Home' });
 	s.put('projects', 'p', { ...PROJECT_DEFAULTS, title: 'Garden', areaId: 'home' });
+	s.put('projects', 'q', { ...PROJECT_DEFAULTS, title: 'House' });
+	s.put('headings', 'h', { ...HEADING_DEFAULTS, title: 'Spring', projectId: 'p', order: 1 });
+	s.put('headings', 'i', { ...HEADING_DEFAULTS, title: 'Autumn', projectId: 'p', order: 2 });
 	await next();
 });
 afterEach(() => {
@@ -48,7 +57,17 @@ describe('⌘Z', () => {
 		['dropping on the Trash', { inbox: true }, () => s.dropOn(['a'], 'trash')],
 		['deleting the project', { projectId: 'p' }, () => s.deleteProject('p')],
 		['deleting the area', { areaId: 'home' }, () => s.deleteArea('home')],
-		['completing the project', { projectId: 'p' }, () => s.completeProject('p')]
+		['completing the project', { projectId: 'p' }, () => s.completeProject('p')],
+		['moving under a heading', { inbox: true }, () => s.dropOn(['a'], 'heading:h')],
+		['moving a heading', {}, () => s.moveHeading('h', 1)],
+		['moving a heading away', { projectId: 'p', headingId: 'h' }, () => s.moveHeadingTo('h', 'q')],
+		['archiving a heading', { projectId: 'p', headingId: 'h' }, () => s.archiveHeading('h')],
+		['deleting a heading', { projectId: 'p', headingId: 'h' }, () => s.deleteHeading('h')],
+		[
+			'deleting a project with headings',
+			{ projectId: 'p', headingId: 'h' },
+			() => s.deleteProject('p')
+		]
 	])('takes back %s', async (_, start, act) => {
 		await add('a', start);
 		const before = copy();
@@ -216,5 +235,61 @@ describe('the shortcut', () => {
 		expect(s.data.todos).toEqual({});
 		press(document.body);
 		expect(s.data.todos).toEqual({});
+	});
+});
+
+describe('headings', () => {
+	const inH = { projectId: 'p', headingId: 'h' };
+
+	it('keep their to-dos when deleted, after the ones without a heading', async () => {
+		await add('loose', { projectId: 'p', order: 50 });
+		await add('two', { ...inH, order: 2 });
+		await add('one', { ...inH, order: 1 });
+		await add('done', { ...inH, order: 3, status: 'done', completedAt: 5 });
+		expect(s.deleteHeading('h').count).toBe(3);
+		expect(s.data.headings.h).toBeUndefined();
+		const left = Object.entries(s.data.todos).sort(([, a], [, b]) => a.order - b.order);
+		expect(left.map(([id]) => id)).toEqual(['loose', 'one', 'two', 'done']);
+		expect(left.every(([, t]) => t.projectId === 'p' && !t.headingId)).toBe(true);
+	});
+
+	it('complete only their own open to-dos when archived', async () => {
+		await add('mine', inH);
+		await add('dropped', { ...inH, status: 'canceled', completedAt: 5 });
+		await add('other', { projectId: 'p', headingId: 'i' });
+		expect(s.archiveHeading('h').count).toBe(1);
+		expect(s.data.todos.mine.status).toBe('done');
+		expect(s.data.todos.dropped).toMatchObject({ status: 'canceled', completedAt: 5 });
+		expect(s.data.todos.other.status).toBe('open');
+		ui.go({ type: 'project', id: 'p' });
+		expect(ui.built.sections.map((x) => x.heading).filter(Boolean)).toEqual(['i']);
+	});
+
+	it('take their to-dos along to another project', async () => {
+		await add('a', inH);
+		await add('done', { ...inH, status: 'done', completedAt: 5 });
+		s.moveHeadingTo('h', 'q');
+		expect(s.data.headings.h.projectId).toBe('q');
+		for (const id of ['a', 'done'])
+			expect(s.data.todos[id]).toMatchObject({ projectId: 'q', headingId: 'h' });
+	});
+
+	it('are left behind by a to-do that moves to another project', async () => {
+		await add('a', inH);
+		s.dropOn(['a'], 'project:q');
+		expect(s.data.todos.a).toMatchObject({ projectId: 'q', headingId: null });
+	});
+
+	it('disappear again when they are not given a name', async () => {
+		vi.stubGlobal('scrollTo', () => {});
+		ui.go({ type: 'project', id: 'p' });
+		ui.newHeading();
+		const id = ui.editHeading!;
+		expect(s.data.headings[id].projectId).toBe('p');
+		ui.nameHeading(id, '  ');
+		expect(s.data.headings[id]).toBeUndefined();
+		// An existing one keeps its name.
+		ui.nameHeading('h', '');
+		expect(s.data.headings.h.title).toBe('Spring');
 	});
 });

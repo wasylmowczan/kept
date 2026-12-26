@@ -20,6 +20,7 @@ export const todos = sqliteTable(
 		deadline: text('deadline'),
 		projectId: text('project_id'),
 		areaId: text('area_id'),
+		headingId: text('heading_id'),
 		inbox: integer('inbox', { mode: 'boolean' }).notNull().default(false),
 		tags: text('tags', { mode: 'json' })
 			.$type<string[]>()
@@ -89,6 +90,25 @@ export const areas = sqliteTable(
 	(t) => [
 		primaryKey({ columns: [t.userId, t.id] }),
 		index('areas_user_updated').on(t.userId, t.updatedAt)
+	]
+);
+
+export const headings = sqliteTable(
+	'headings',
+	{
+		userId: text('user_id').notNull(),
+		id: text('id').notNull(),
+		title: text('title').notNull().default(''),
+		projectId: text('project_id').notNull(),
+		sortOrder: real('sort_order').notNull().default(0),
+		archivedAt: integer('archived_at'),
+		createdAt: integer('created_at').notNull().default(0),
+		updatedAt: integer('updated_at').notNull(),
+		deleted: integer('deleted', { mode: 'boolean' }).notNull().default(false)
+	},
+	(t) => [
+		primaryKey({ columns: [t.userId, t.id] }),
+		index('headings_user_updated').on(t.userId, t.updatedAt)
 	]
 );
 

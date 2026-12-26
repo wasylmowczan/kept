@@ -4,6 +4,7 @@ import { data, put, remove, status, syncNow, withoutUndo } from '../store.svelte
 import { toasts } from '../toast.svelte';
 import {
 	AREA_DEFAULTS,
+	HEADING_DEFAULTS,
 	KINDS,
 	PROJECT_DEFAULTS,
 	TODO_DEFAULTS,
@@ -39,7 +40,7 @@ let calls: string[];
 let broken = false;
 
 async function show(t: Partial<TrashResponse>) {
-	trash = { userId: 'ann', todos: [], projects: [], areas: [], ...t };
+	trash = { userId: 'ann', todos: [], projects: [], areas: [], headings: [], ...t };
 	page = mount(Trash, { target: document.body });
 	await settle();
 }
@@ -72,11 +73,12 @@ beforeEach(async () => {
 				full: false,
 				todos: [],
 				projects: [],
-				areas: []
+				areas: [],
+				headings: []
 			});
 		if (broken) throw new TypeError('Failed to fetch');
 		if (path.startsWith('/api/trash') && init.method === 'DELETE')
-			trash = { ...trash, todos: [], projects: [], areas: [] };
+			trash = { ...trash, todos: [], projects: [], areas: [], headings: [] };
 		return Response.json(path === '/api/trash' ? trash : {});
 	});
 	// Changes are only sent once a sync has confirmed who is signed in.
@@ -189,5 +191,27 @@ describe('the Trash', () => {
 		status.user = 'bob';
 		await settle();
 		expect(document.body.textContent).not.toContain('Ann’s');
+	});
+});
+
+describe('a project with headings', () => {
+	it('comes back with them, and a heading deleted on its own is not listed', async () => {
+		const heading = (id: string, at: number) => ({
+			...HEADING_DEFAULTS,
+			id,
+			title: id,
+			projectId: 'p',
+			updatedAt: at,
+			deleted: true
+		});
+		await show({
+			projects: [project(minutes(5))],
+			todos: [gone('a', 'Dig', minutes(5), { projectId: 'p', headingId: 'Spring' })],
+			headings: [heading('Spring', minutes(5)), heading('Earlier', minutes(50))]
+		});
+		expect(lines()).toEqual(['Garden']);
+		await click('Restore Garden');
+		expect(Object.keys(data.headings)).toEqual(['Spring']);
+		expect(data.todos.a).toMatchObject({ projectId: 'p', headingId: 'Spring' });
 	});
 });

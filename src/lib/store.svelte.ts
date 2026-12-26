@@ -11,7 +11,15 @@ import {
 	isEmptyTodo,
 	isNote,
 	isOpen,
+	activeHeadings,
+	headingOf,
+	headingsIn,
+	list,
+	ordOf,
+	byOrder,
+	placeAmong,
 	placeArea,
+	placeHeading,
 	placeProject,
 	reopen,
 	whenFields,
@@ -25,13 +33,14 @@ import {
 	DEFAULTS,
 	KINDS,
 	type DocMap,
+	type Heading,
 	type ItemType,
 	type Kind,
 	type SyncResponse,
 	type Todo
 } from './types';
 
-export const data: Data = $state({ todos: {}, projects: {}, areas: {} });
+export const data: Data = $state({ todos: {}, projects: {}, areas: {}, headings: {} });
 export const status = $state({
 	loaded: false,
 	syncing: false,
@@ -212,7 +221,7 @@ function revert(step: Step) {
 	const changes = [...step.values()];
 	withoutUndo(() => {
 		// Containers first, so that what was inside finds its place again.
-		for (const kind of ['areas', 'projects', 'todos'] as const)
+		for (const kind of ['areas', 'projects', 'headings', 'todos'] as const)
 			for (const c of changes) if (c.kind === kind && revertOne(c)) did = true;
 	});
 	return did;
@@ -229,6 +238,7 @@ function revertOne(c: Change): boolean {
 	}
 	// Gone since, or already back.
 	if (!now === !!after) return false;
+	if (kind === 'headings' && !data.projects[(before as Heading).projectId]) return false;
 	const fields = after ? fieldsToRestore(c, now) : before;
 	if (!Object.keys(fields).length) return false;
 	const doc = { ...now, ...fields } as DocMap[Kind];
@@ -237,21 +247,24 @@ function revertOne(c: Change): boolean {
 	return true;
 }
 
-/** Takes something that comes back out of a project or area that is gone. A to-do goes to the Inbox. */
+/** Takes something that comes back out of a place that is gone. A to-do goes to the Inbox. */
 function withHome<D extends DocMap[Kind]>(doc: D): D {
-	if ('projectId' in doc) {
+	if ('inbox' in doc) {
 		const lost =
 			(doc.projectId && !data.projects[doc.projectId]) || (doc.areaId && !data.areas[doc.areaId]);
 		if (doc.projectId && !data.projects[doc.projectId]) doc.projectId = null;
 		if (doc.areaId && !data.areas[doc.areaId]) doc.areaId = null;
 		if (lost && !doc.projectId && !doc.areaId) doc.inbox = !isNote(doc);
+		doc.headingId = headingOf(data, doc);
 	} else if ('areaId' in doc && doc.areaId && !data.areas[doc.areaId]) doc.areaId = null;
 	return doc;
 }
 
 /** Brings something back from the Trash, a project together with what was deleted with it. */
-export function restore({ kind, id, row, inside }: TrashEntry) {
+export function restore({ kind, id, row, inside, headings }: TrashEntry) {
 	if (!data[kind][id]) put(kind, id, withHome(norm(kind, docOf(row))));
+	for (const h of headings)
+		if (!data.headings[h.id]) put('headings', h.id, norm('headings', docOf(h)));
 	for (const t of inside)
 		if (!data.todos[t.id]) put('todos', t.id, withHome(norm('todos', docOf(t))));
 }
@@ -447,7 +460,8 @@ export function startSync() {
 		for (const kind of KINDS)
 			for (const id in cache.data[kind] ?? {})
 				(data[kind] as Record<string, unknown>)[id] = norm(kind, cache.data[kind][id] as never);
-		cursor = cache.cursor || 0;
+		// A copy from before there were headings may have missed some: get everything again.
+		cursor = KINDS.every((kind) => cache.data[kind]) ? cache.cursor || 0 : 0;
 		status.loaded = true;
 	}
 	const ops = saved && (!saved.userId || saved.userId === owner) ? (saved.ops ?? []) : [];
@@ -608,6 +622,7 @@ function convert(id: string, type: ItemType) {
 			repeat: null,
 			inProgress: false,
 			inbox: false,
+			headingId: null,
 			todayOrder: null,
 			status: 'open',
 			completedAt: null,
@@ -617,7 +632,7 @@ function convert(id: string, type: ItemType) {
 	else patch('todos', id, { type, inbox: !t.projectId && !t.areaId });
 }
 
-/** Move items to a sidebar list. `target` is "inbox", "today", "project:<id>", "area:<id>"… */
+/** Move items to a list. `target` is "inbox", "today", "project:<id>", "area:<id>", "heading:<id>"… */
 export function dropOn(ids: string[], target: string) {
 	if (target === 'trash') return deleteTodos(ids);
 	/** How many items got which message. */
@@ -643,7 +658,7 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 	const t = data.todos[id];
 	const td = today();
 	const [kind, ref] = target.split(':');
-	if (isNote(t) && !['notes', 'inbox', 'project', 'area'].includes(kind)) return 'stays';
+	if (isNote(t) && !['notes', 'inbox', 'project', 'area', 'heading'].includes(kind)) return 'stays';
 	if (kind === 'notes' && !isNote(t)) {
 		convert(id, 'note');
 		return ['Turned', 'into a note'];
@@ -675,6 +690,13 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 			if (!data.projects[ref]) return null;
 			patch('todos', id, homeFields(t, { projectId: ref }));
 			return ['Moved', `to ${data.projects[ref].title || 'New Project'}`];
+		case 'heading': {
+			const h = data.headings[ref];
+			if (!h || !data.projects[h.projectId]) return null;
+			patch('todos', id, homeFields(t, { projectId: h.projectId, headingId: ref }));
+			const title = isNote(t) ? data.projects[h.projectId].title : h.title;
+			return ['Moved', `to ${title || (isNote(t) ? 'New Project' : 'New Heading')}`];
+		}
 		case 'area':
 			if (!data.areas[ref]) return null;
 			patch('todos', id, homeFields(t, { areaId: ref }));
@@ -696,6 +718,66 @@ export function moveArea(aid: string, at: number) {
 	for (const [id, order] of Object.entries(placeArea(data, aid, at))) patch('areas', id, { order });
 }
 
+/** Put a heading at position `at` among the others its project shows. Its to-dos come along. */
+export function moveHeading(hid: string, at: number) {
+	const h = data.headings[hid];
+	if (!h) return;
+	for (const [id, order] of Object.entries(placeHeading(data, hid, h.projectId, at)))
+		patch('headings', id, { order });
+}
+
+const under = (hid: string) => list(data, 'todos').filter((t) => headingOf(data, t) === hid);
+
+/** Moves a heading with everything under it to the end of another project. */
+export function moveHeadingTo(hid: string, pid: string) {
+	const h = data.headings[hid];
+	if (!h || !data.projects[pid] || h.projectId === pid) return;
+	const inside = under(hid);
+	const at = activeHeadings(data, pid).length;
+	const { [hid]: order } = placeHeading(data, hid, pid, at);
+	patch('headings', hid, { projectId: pid, order });
+	for (const t of inside) {
+		pinned.delete(t.id);
+		patch('todos', t.id, { projectId: pid });
+	}
+}
+
+/** Completes the open to-dos under a heading and puts it out of the way. */
+export function archiveHeading(hid: string) {
+	const now = Date.now();
+	const open = under(hid).filter(isOpen);
+	const undo = asOneStep(() => {
+		patch('headings', hid, { archivedAt: now });
+		for (const t of under(hid)) {
+			// Otherwise they would hold their places, and the heading with them.
+			pinned.delete(t.id);
+			recentlyDone.delete(t.id);
+		}
+		for (const t of open) patch('todos', t.id, { status: 'done', completedAt: now });
+	});
+	return { count: open.length, undo };
+}
+
+/** Deletes a heading and keeps its to-dos: they follow the ones in the project without a heading. */
+export function deleteHeading(hid: string) {
+	const h = data.headings[hid];
+	const inside = under(hid).sort(byOrder);
+	const undo = asOneStep(() => {
+		const loose = list(data, 'todos')
+			.filter((t) => t.projectId === h?.projectId && !isNote(t) && !headingOf(data, t))
+			.sort(byOrder)
+			.map((t) => ({ id: t.id, order: ordOf(t, 'order') }));
+		const ids = inside.map((t) => t.id);
+		const orders = placeAmong(loose, ids, loose.length);
+		for (const [id, order] of Object.entries(orders)) {
+			pinned.delete(id);
+			patch('todos', id, ids.includes(id) ? { order, headingId: null } : { order });
+		}
+		remove('headings', hid);
+	});
+	return { count: inside.length, undo };
+}
+
 export function completeProject(pid: string) {
 	const now = Date.now();
 	for (const id in data.todos) {
@@ -706,11 +788,12 @@ export function completeProject(pid: string) {
 	patch('projects', pid, { status: 'done', completedAt: now });
 }
 
-/** Deletes a project with its to-dos and notes. `undo` puts them all back. */
+/** Deletes a project with its headings, to-dos and notes. `undo` puts them all back. */
 export function deleteProject(pid: string) {
 	const inside = Object.keys(data.todos).filter((id) => data.todos[id].projectId === pid);
 	const undo = asOneStep(() => {
 		for (const id of inside) remove('todos', id);
+		for (const h of headingsIn(data, pid)) remove('headings', h.id);
 		remove('projects', pid);
 	});
 	return { count: inside.length, undo };

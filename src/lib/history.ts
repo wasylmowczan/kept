@@ -14,7 +14,7 @@ export interface Change {
 
 /** Fields that only make sense together: if one was changed again since, all are left alone. */
 const TOGETHER = [
-	['projectId', 'areaId', 'inbox'],
+	['projectId', 'areaId', 'headingId', 'inbox'],
 	['when', 'evening'],
 	['status', 'completedAt', 'spawnedId']
 ];
@@ -61,12 +61,21 @@ export const isUndoable = (changes: Change[]) =>
 export function undoneMessage(changes: Change[]): string {
 	const name = ({ kind, before }: Change) => {
 		const d = before as { title: string; type?: string };
-		const blank = { todos: 'New To-Do', projects: 'New Project', areas: 'New Area' }[kind];
+		const blank = {
+			todos: 'New To-Do',
+			projects: 'New Project',
+			areas: 'New Area',
+			headings: 'New Heading'
+		}[kind];
 		return `“${d.title || (d.type === 'note' ? 'New Note' : blank)}”`;
 	};
 	const deleted = changes.filter((c) => c.before && !c.after);
 	if (deleted.length) {
-		const main = deleted.find((c) => c.kind !== 'todos') ?? deleted[0];
+		// A project is deleted together with its headings and to-dos.
+		const main =
+			deleted.find((c) => c.kind === 'projects' || c.kind === 'areas') ??
+			deleted.find((c) => c.kind === 'headings') ??
+			deleted[0];
 		return deleted.length > 1 && main.kind === 'todos'
 			? `Restored ${deleted.length} items`
 			: `Restored ${name(main)}`;

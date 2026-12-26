@@ -1,11 +1,12 @@
 // Pure rules: which list a to-do belongs to, how lists are grouped and ordered, how repeats roll forward.
 import { addDays, addMonths, diffDays, ds, fmtLong, isDate, MOL, pd, WDL } from './dates';
-import type { Area, Project, Repeat, Todo, WithId } from './types';
+import type { Area, Heading, Project, Repeat, Todo, WithId } from './types';
 
 export interface Data {
 	todos: Record<string, Todo>;
 	projects: Record<string, Project>;
 	areas: Record<string, Area>;
+	headings: Record<string, Heading>;
 }
 
 export type BuiltinView =
@@ -35,6 +36,7 @@ export const isBuiltin = (v: View): v is { type: BuiltinView } => v.type in VIEW
 export type T = WithId<Todo>;
 export type P = WithId<Project>;
 export type A = WithId<Area>;
+export type H = WithId<Heading>;
 
 export const list = <K extends keyof Data>(data: Data, kind: K) =>
 	Object.keys(data[kind]).map((id) => ({ ...data[kind][id], id })) as unknown as WithId<
@@ -109,6 +111,35 @@ export const placeArea = (data: Data, id: string, at: number) =>
 		list(data, 'areas')
 			.filter((a) => a.id !== id)
 			.sort(byOrder),
+		[id],
+		at
+	);
+
+/** The headings of a project in order, archived ones included. */
+export const headingsIn = (data: Data, pid: string) =>
+	list(data, 'headings')
+		.filter((h) => h.projectId === pid)
+		.sort(byOrder);
+
+/** The id of the heading a to-do is under. Null if it has none, or it is gone or in another project. */
+export function headingOf(data: Data, t: Todo) {
+	const h = t.headingId ? data.headings[t.headingId] : undefined;
+	return h && h.projectId === t.projectId && !isNote(t) ? t.headingId : null;
+}
+
+/** Whether a heading is out of the way: archived, with nothing left to do under it. */
+export const isArchived = (data: Data, id: string) =>
+	!!data.headings[id]?.archivedAt &&
+	!Object.values(data.todos).some((t) => isOpen(t) && headingOf(data, t) === id);
+
+/** The headings a project shows, and to-dos can be moved to. */
+export const activeHeadings = (data: Data, pid: string) =>
+	headingsIn(data, pid).filter((h) => !isArchived(data, h.id));
+
+/** Order values that put a heading at position `at` among the others its project shows. */
+export const placeHeading = (data: Data, id: string, pid: string, at: number) =>
+	placeAmong(
+		activeHeadings(data, pid).filter((h) => h.id !== id),
 		[id],
 		at
 	);
@@ -227,9 +258,12 @@ export function whenFields(p: WhenChoice): Partial<Todo> {
 }
 
 /** The fields that put an item in a project or area, or in neither. Only to-dos go to the Inbox. */
-export function homeFields(t: Todo, home: { projectId: string } | { areaId: string } | null) {
-	const none = { projectId: null, areaId: null, inbox: false };
-	if (home) return { ...none, ...home };
+export function homeFields(
+	t: Todo,
+	home: { projectId: string; headingId?: string } | { areaId: string } | null
+) {
+	const none = { projectId: null, areaId: null, headingId: null, inbox: false };
+	if (home) return { ...none, ...home, ...(isNote(t) ? { headingId: null } : {}) };
 	return isNote(t) ? none : { ...none, inbox: true, when: null, evening: false };
 }
 
@@ -272,6 +306,8 @@ export interface Section {
 	day?: { num: number; label: string };
 	/** Rendered even without items, so there is somewhere to drop. */
 	keepEmpty?: boolean;
+	/** In a project's list: the heading its to-dos are under, or null for those without one. */
+	heading?: string | null;
 	/** One of several groups by project or area; dropping an item here moves it to that home. */
 	group?: boolean;
 	items: T[];
@@ -318,9 +354,10 @@ const sec = (o: Partial<Section> & Pick<Section, 'key' | 'scope' | 'items'>): Se
 });
 
 /** What an item takes on when it is dropped into a project or area group. */
-export const homeOf = (s: Section): Pick<Todo, 'projectId' | 'areaId' | 'inbox'> => ({
+export const homeOf = (s: Section): Pick<Todo, 'projectId' | 'areaId' | 'headingId' | 'inbox'> => ({
 	projectId: s.link?.type === 'project' ? s.link.id : null,
 	areaId: s.link?.type === 'area' ? s.link.id : null,
+	headingId: null,
 	inbox: false
 });
 
@@ -600,21 +637,46 @@ function buildSections(data: Data, view: View, td: string, opts: ViewOptions): B
 			const its = todos
 				.filter((t) => t.projectId === view.id && (isOpen(t) || opts.recentlyDone.has(t.id)))
 				.sort(byOrder);
-			const s = [
-				pNotes,
+			// One scope for all groups: dragging to another one moves the to-do under that heading.
+			const group = (key: string, heading: string | null, title?: string) =>
 				sec({
-					key: 'p:' + view.id,
+					key,
 					scope: 'p:' + view.id,
+					heading,
+					title,
 					keepEmpty: true,
-					items: its,
+					items: its.filter((t) => headingOf(data, t) === heading),
 					showWhen: true,
 					showStar: true
-				})
+				});
+			const headings = headingsIn(data, view.id);
+			// One that was just completed keeps its place until the view changes, and so does its heading.
+			const shown = headings.filter(
+				(h) => !h.archivedAt || its.some((t) => headingOf(data, t) === h.id)
+			);
+			const s = [
+				pNotes,
+				group('p:' + view.id, null),
+				...shown.map((h) => group('ph:' + h.id, h.id, h.title || 'New Heading'))
 			];
 			if (opts.showLogged) {
-				const lg = all
+				const archived = headings.filter((h) => !shown.includes(h));
+				const finished = all
 					.filter((t) => t.projectId === view.id && !isOpen(t) && !opts.recentlyDone.has(t.id))
 					.sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
+				for (const h of archived)
+					s.push(
+						sec({
+							key: 'pa:' + h.id,
+							scope: 'pa:' + h.id,
+							dnd: false,
+							heading: h.id,
+							title: h.title || 'New Heading',
+							keepEmpty: true,
+							items: finished.filter((t) => headingOf(data, t) === h.id)
+						})
+					);
+				const lg = finished.filter((t) => !archived.some((h) => h.id === headingOf(data, t)));
 				if (lg.length)
 					s.push(
 						sec({
