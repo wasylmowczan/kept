@@ -1,5 +1,5 @@
-# On every pull request: check formatting and types, test and build. Never deploys and needs no secrets, so it is
-# safe to run on pull requests from forks.
+# On every pull request: check formatting and types, test, build, and try the app in real browsers.
+# Never deploys and needs no secrets, so it is safe to run on pull requests from forks.
 name: Check
 
 on:
@@ -30,3 +30,25 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      # Screenshots and traces of what went wrong.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7

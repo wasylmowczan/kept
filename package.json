@@ -14,6 +14,7 @@
 		"gen": "wrangler types --strict-vars=false",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
+		"test:e2e": "npm run build && playwright test",
 		"lint": "prettier --check .",
 		"format": "prettier --write .",
 		"db:generate": "drizzle-kit generate",
@@ -25,6 +26,7 @@
 		"auth:schema": "npx --yes auth@1 generate --cwd scripts --config auth-schema.ts --output ../src/lib/server/db/auth-schema.ts --yes && prettier --write src/lib/server/db/auth-schema.ts && drizzle-kit generate"
 	},
 	"devDependencies": {
+		"@playwright/test": "^1.66.1",
 		"@sveltejs/adapter-cloudflare": "^8.0.0",
 		"@sveltejs/kit": "^3.0.0",
 		"@sveltejs/vite-plugin-svelte": "^7.2.0",
