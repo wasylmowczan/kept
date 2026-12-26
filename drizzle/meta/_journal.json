@@ -43,6 +43,13 @@
       "when": 1798271030989,
       "tag": "0005_drop_integrations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798290358987,
+      "tag": "0006_mcp",
+      "breakpoints": true
     }
   ]
 }

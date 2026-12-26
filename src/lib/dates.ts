@@ -7,6 +7,17 @@ export const pd = (s: string) => {
 	return new Date(y, m - 1, d);
 };
 export const today = () => ds(new Date());
+/** The date at a moment in another time zone. Throws a RangeError if there is no such zone. */
+export const dateIn = (timeZone: string, at = new Date()) => {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit'
+	}).formatToParts(at);
+	const part = (type: string) => parts.find((p) => p.type === type)!.value;
+	return `${part('year')}-${part('month')}-${part('day')}`;
+};
 export const addDays = (s: string, n: number) => {
 	const d = pd(s);
 	d.setDate(d.getDate() + n);

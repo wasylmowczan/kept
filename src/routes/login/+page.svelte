@@ -6,6 +6,11 @@
 	let busy = $state<'google' | 'passkey' | null>(null);
 	let error = $state('');
 
+	/** Opens Kept, unless an assistant sent the person here: then the auth client goes on to /connect. */
+	function signedIn(data: object) {
+		if (!('redirect' in data && data.redirect)) location.replace('/');
+	}
+
 	onMount(() => {
 		const e = new URLSearchParams(location.search).get('error');
 		if (e)
@@ -23,7 +28,7 @@
 			void PublicKeyCredential.isConditionalMediationAvailable().then((ok) => {
 				if (ok)
 					void authClient.signIn.passkey({ autoFill: true }).then((r) => {
-						if (r?.data) location.replace('/');
+						if (r?.data) signedIn(r.data);
 					});
 			});
 		}
@@ -47,7 +52,7 @@
 		busy = 'passkey';
 		error = '';
 		const r = await authClient.signIn.passkey();
-		if (r?.data) return location.replace('/');
+		if (r?.data) return signedIn(r.data);
 		error = authError(r?.error, 'No passkey for this site was found on this device.');
 		busy = null;
 	}

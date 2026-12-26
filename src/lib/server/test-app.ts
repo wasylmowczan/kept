@@ -42,6 +42,8 @@ export async function startApp() {
 	const doc = await import('../../routes/api/[kind]/[id]/+server');
 	const trashRoute = await import('../../routes/api/trash/+server');
 	const syncRoute = await import('../../routes/api/sync/+server');
+	const settingsRoute = await import('../../routes/api/settings/+server');
+	const connectionsRoute = await import('../../routes/api/connections/+server');
 
 	/** Sends a request through hooks.server.ts and then to the matching route. */
 	async function request(url: string, init: RequestInit = {}): Promise<Response> {
@@ -54,6 +56,11 @@ export async function startApp() {
 				return req.method === 'DELETE'
 					? trashRoute.DELETE(event as never)
 					: trashRoute.GET(event as never);
+			if (pathname === '/api/settings') return settingsRoute.PUT(event as never);
+			if (pathname === '/api/connections')
+				return req.method === 'DELETE'
+					? connectionsRoute.DELETE(event as never)
+					: connectionsRoute.GET(event as never);
 			const m = pathname.match(/^\/api\/([^/]+)\/([^/]+)$/);
 			if (!m) return new Response('page');
 			event.params = { kind: m[1], id: decodeURIComponent(m[2]) };
@@ -64,8 +71,13 @@ export async function startApp() {
 		return handle({ event, resolve } as never);
 	}
 
-	/** Signs in with Google as `email`, creating the account if the sign-up rules allow it. */
-	async function signIn(email: string, origin = 'http://kept.test') {
+	let people = 0;
+
+	/**
+	 * Signs in with Google as `email`, creating the account if the sign-up rules allow it.
+	 * `oauthQuery` is the query of the sign-in page when an assistant sent the person there.
+	 */
+	async function signIn(email: string, origin = 'http://kept.test', oauthQuery?: string) {
 		const jar = new Map<string, string>();
 		const keep = (res: Response) => {
 			for (const c of res.headers.getSetCookie()) {
@@ -74,12 +86,19 @@ export async function startApp() {
 				jar.set(pair.slice(0, at), pair.slice(at + 1));
 			}
 		};
+		// Everyone comes from their own address, as sign-ins are limited per address.
+		const ip = `203.0.113.${++people}`;
 		const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
 
 		const start = await request(`${origin}/api/auth/sign-in/social`, {
 			method: 'POST',
-			headers: { 'content-type': 'application/json', origin },
-			body: JSON.stringify({ provider: 'google', callbackURL: '/', errorCallbackURL: '/login' })
+			headers: { 'content-type': 'application/json', origin, 'cf-connecting-ip': ip },
+			body: JSON.stringify({
+				provider: 'google',
+				callbackURL: '/',
+				errorCallbackURL: '/login',
+				oauth_query: oauthQuery
+			})
 		});
 		keep(start);
 		const { url } = (await start.json()) as { url: string };
@@ -89,7 +108,11 @@ export async function startApp() {
 		let landed: Response;
 		try {
 			landed = await request(`${origin}/api/auth/callback/google?code=test&state=${state}`, {
-				headers: { cookie: cookie() }
+				headers: {
+					cookie: cookie(),
+					'cf-connecting-ip': ip,
+					'sec-fetch-mode': 'navigate'
+				}
 			});
 		} finally {
 			vi.unstubAllGlobals();
@@ -99,7 +122,12 @@ export async function startApp() {
 		const call = (method: string, path: string, body?: unknown) =>
 			request(origin + path, {
 				method,
-				headers: { cookie: cookie(), 'content-type': 'application/json', origin },
+				headers: {
+					cookie: cookie(),
+					'content-type': 'application/json',
+					'cf-connecting-ip': ip,
+					origin
+				},
 				body:
 					body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
 			});

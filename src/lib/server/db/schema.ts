@@ -91,3 +91,10 @@ export const areas = sqliteTable(
 		index('areas_user_updated').on(t.userId, t.updatedAt)
 	]
 );
+
+/** What the server needs to know about a person. */
+export const settings = sqliteTable('settings', {
+	userId: text('user_id').primaryKey(),
+	/** IANA name, like Europe/Warsaw. Tells assistants when "today" is. */
+	timeZone: text('time_zone').notNull()
+});

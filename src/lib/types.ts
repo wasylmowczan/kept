@@ -132,3 +132,12 @@ export const DEFAULTS: { [K in Kind]: DocMap[K] } = {
 	projects: PROJECT_DEFAULTS,
 	areas: AREA_DEFAULTS
 };
+
+/** An assistant that may use a person's to-dos through /mcp. */
+export interface Connection {
+	id: string;
+	/** What the app calls itself. Nobody has checked it. */
+	name: string;
+	canWrite: boolean;
+	createdAt: number;
+}

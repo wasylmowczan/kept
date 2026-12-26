@@ -11,6 +11,8 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
+			// hooks.server.ts checks this itself, as assistants must be able to get their tokens.
+			csrf: { trustedOrigins: ['*'] },
 			// Tests bring their own database, so they don't start the adapter's local Worker bindings.
 			adapter: process.env.VITEST ? undefined : adapter()
 		})
@@ -29,6 +31,8 @@ export default defineConfig({
 				},
 				test: {
 					name: 'server',
+					// Otherwise there are two copies of Better Auth that don't share a request's state.
+					server: { deps: { inline: [/better-auth/] } },
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
