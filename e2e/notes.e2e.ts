@@ -96,8 +96,8 @@ test('leaving the notes for a button still presses it', async ({ kept, page }) =
 	await kept.row('Shed').dblclick();
 	await styled(page).click();
 	await expect(field(page)).toBeFocused();
-	const b = (await page.locator('.card').getByRole('button', { name: 'Tags' }).boundingBox())!;
-	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+	// Waits until the button can be clicked: it is hidden at first while the card opens.
+	await page.locator('.card').getByRole('button', { name: 'Tags' }).hover();
 	await page.mouse.down();
 	await page.waitForTimeout(200);
 	await page.mouse.up();
