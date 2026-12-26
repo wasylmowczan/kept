@@ -57,6 +57,9 @@
 	"overrides": {
 		"better-auth": {
 			"@sveltejs/kit": "$@sveltejs/kit"
+		},
+		"@esbuild-kit/core-utils": {
+			"esbuild": "^0.25.0"
 		}
 	},
 	"dependencies": {
