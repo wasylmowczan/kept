@@ -161,6 +161,27 @@ describe('connecting', () => {
 		expect(next.searchParams.get('client_id')).toBe(client_id);
 	});
 
+	it.each([
+		'http://localhost:51234/callback',
+		'http://127.0.0.1:51234/callback',
+		'cursor://anysphere.cursor-mcp/oauth/callback',
+		'https://claude.ai/api/mcp/auth_callback'
+	])('lets an app register that returns to %s, without saying what kind it is', async (uri) => {
+		const res = await app.request(`${ORIGIN}/api/auth/oauth2/register`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.7' },
+			body: JSON.stringify({
+				client_name: 'Local app',
+				redirect_uris: [uri],
+				grant_types: ['authorization_code', 'refresh_token'],
+				response_types: ['code'],
+				token_endpoint_auth_method: 'none'
+			})
+		});
+		expect(await res.json()).toMatchObject({ redirect_uris: [uri] });
+		expect(res.status).toBe(201);
+	});
+
 	it('does not accept the session cookie of the app', async () => {
 		expect((await ann.call('POST', '/mcp', {})).status).toBe(401);
 	});

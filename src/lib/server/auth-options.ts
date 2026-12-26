@@ -39,7 +39,9 @@ const assistants = (origin: string) => [
 		// Assistants introduce themselves, either like this or with a public document (cimd below).
 		// That gives no access: the person still has to sign in and approve the connection.
 		allowDynamicClientRegistration: true,
-		allowUnauthenticatedClientRegistration: true
+		allowUnauthenticatedClientRegistration: true,
+		// Many apps on the person's own computer don't say that they are, and would be refused.
+		clientRegistrationDefaultApplicationType: 'infer'
 	}),
 	cimd({
 		metadataProfile: 'mcp-2026-07-28',
