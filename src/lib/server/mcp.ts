@@ -225,7 +225,7 @@ const deadlineField = z
 	.max(60)
 	.describe('The day it must be done by, as YYYY-MM-DD or in words. "none" takes it away.');
 const itemFields = {
-	notes: z.string().describe('Replaces the notes. Plain text.'),
+	notes: z.string().describe('Replaces the notes. Plain text or Markdown.'),
 	when: whenField,
 	deadline: deadlineField,
 	list: z.string().describe('"inbox", or a project or area by id or exact name.'),

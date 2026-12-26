@@ -5,10 +5,10 @@
 	import { isNote, isSomeday, repeatLabel, scheduled, type T } from '../model';
 	import { completeTodo, deleteTodo, patch, setType, setWhen, uid } from '../store.svelte';
 	import { ui } from '../ui.svelte';
-	import AutoText from './AutoText.svelte';
 	import Check from './Check.svelte';
 	import Checklist from './Checklist.svelte';
 	import Icon from './Icon.svelte';
+	import Notes from './Notes.svelte';
 	import TagEditor from './TagEditor.svelte';
 
 	let { t }: { t: T } = $props();
@@ -69,12 +69,12 @@
 		/>
 	</div>
 	<div class="card-body">
-		<AutoText
+		<Notes
 			id={'notes-' + t.id}
-			class={note ? 'notes note-body' : 'notes'}
+			cls={note ? 'note-body' : ''}
 			placeholder={note ? 'Write anything you want to keep…' : 'Notes'}
 			value={t.notes}
-			oninput={(e) => patch('todos', t.id, { notes: e.currentTarget.value }, 700)}
+			onchange={(notes) => patch('todos', t.id, { notes }, 700)}
 		/>
 		{#if t.checklist.length}<Checklist {t} />{/if}
 		{#if tagsVisible}<TagEditor

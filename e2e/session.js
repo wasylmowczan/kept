@@ -2,7 +2,8 @@
 // database, so the app itself needs no way around signing in.
 import { createHmac } from 'node:crypto';
 
-export const PORT = 4174;
+/** Set E2E_PORT to run the tests of two checkouts at the same time. */
+export const PORT = Number(process.env.E2E_PORT ?? 4174);
 export const SECRET = 'only-for-browser-tests-0123456789abcdef';
 export const WORKERS = 60;
 export const PER_WORKER = 60;

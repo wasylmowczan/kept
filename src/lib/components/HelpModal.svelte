@@ -24,6 +24,7 @@
 		['Delete', '⌫'],
 		['Undo last change', '⌘Z'],
 		['Go to Inbox … Notes', '1 – 7'],
+		['Bold / italic in notes', '⌘B / ⌘I'],
 		['Save & close card', '⌘Enter'],
 		['Hide / show sidebar', '⌘/'],
 		['Show shortcuts', '?']
@@ -49,6 +50,10 @@
 			<p>
 				Dates understand plain words: today, tonight, tmr, fri, next week, in 3 days, 2w, 24 dec,
 				24.12, someday.
+			</p>
+			<p>
+				Notes understand Markdown: # heading, **bold**, *italic*, ~~strikethrough~~, ==highlight==,
+				`code`, > quote, - list, - [ ] task and [link](https://…).
 			</p>
 			<p>
 				Drag a to-do to reorder it, onto another day in Upcoming, into another project or area in
