@@ -4,17 +4,16 @@
 // and edits made offline are sent when the connection comes back.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { addDays, isDate, today, fmtShort } from './dates';
+import { fieldsToRestore, isUndoable, same, undoneMessage, type Change } from './history';
 import { isNote, isOpen, nextCopy, placeArea, placeProject, type Data } from './model';
 import { authClient } from './auth-client';
 import { toast } from './toast.svelte';
 import {
 	DEFAULTS,
 	KINDS,
-	type Area,
 	type DocMap,
 	type ItemType,
 	type Kind,
-	type Project,
 	type SyncResponse,
 	type Todo
 } from './types';
@@ -103,6 +102,8 @@ function savePending() {
 // ------------------------------------------------------------ writes
 
 export function put<K extends Kind>(kind: K, id: string, doc: DocMap[K], delay = 0) {
+	// Typing is saved with a delay. It has its own undo, in the text field.
+	if (!delay) record(kind, id, doc);
 	(data[kind] as Record<string, DocMap[K]>)[id] = doc;
 	enqueue(kind, id, doc, delay);
 }
@@ -115,9 +116,127 @@ export function patch<K extends Kind>(kind: K, id: string, fields: Partial<DocMa
 
 export function remove(kind: Kind, id: string) {
 	if (!data[kind][id]) return;
+	record(kind, id, null);
 	delete data[kind][id];
 	enqueue(kind, id, null, 0);
 }
+
+// ------------------------------------------------------------ undo
+
+/** Everything one action changed. */
+type Step = Map<string, Change>;
+const MAX_STEPS = 100;
+/** What ⌘Z can take back, newest last. Lasts until the page is closed. */
+let steps: Step[] = [];
+/** The step that changes are being added to: all changes made in one go belong together. */
+let current: Step | null = null;
+let recording = true;
+
+function record(kind: Kind, id: string, after: DocMap[Kind] | null) {
+	if (!recording) return;
+	if (!current) {
+		const step: Step = (current = new Map());
+		queueMicrotask(() => {
+			if (current === step) endStep();
+		});
+	}
+	const key = keyOf(kind, id);
+	const was = data[kind][id];
+	const before = current.has(key)
+		? current.get(key)!.before
+		: was
+			? ($state.snapshot(was) as DocMap[Kind])
+			: null;
+	current.set(key, {
+		kind,
+		id,
+		before,
+		after: after && ($state.snapshot(after) as DocMap[Kind])
+	});
+}
+
+function endStep() {
+	if (current && isUndoable([...current.values()])) steps = [...steps, current].slice(-MAX_STEPS);
+	current = null;
+}
+
+/** Makes changes that ⌘Z skips. */
+export function withoutUndo(fn: () => void) {
+	const was = recording;
+	recording = false;
+	try {
+		fn();
+	} finally {
+		recording = was;
+	}
+}
+
+/** Makes changes as a step of their own. Returns what undoes them, once. */
+function asOneStep(fn: () => void): () => void {
+	endStep();
+	fn();
+	const step = current;
+	endStep();
+	return () => {
+		if (!step || !steps.includes(step)) return;
+		steps = steps.filter((s) => s !== step);
+		revert(step);
+	};
+}
+
+/** Puts back what a step changed, except what was changed again since. False if nothing was left. */
+function revert(step: Step) {
+	let did = false;
+	const changes = [...step.values()];
+	withoutUndo(() => {
+		// Containers first, so that what was inside finds its place again.
+		for (const kind of ['areas', 'projects', 'todos'] as const)
+			for (const c of changes) if (c.kind === kind && revertOne(c)) did = true;
+	});
+	return did;
+}
+
+function revertOne(c: Change): boolean {
+	const { kind, id, before, after } = c;
+	const now = data[kind][id] && ($state.snapshot(data[kind][id]) as DocMap[Kind]);
+	if (!before) {
+		// Added along with the change, like the next copy of a repeating to-do. Keep it if it was edited.
+		if (!now || !after || !same(now, after)) return false;
+		remove(kind, id);
+		return true;
+	}
+	// Gone since, or already back.
+	if (!now === !!after) return false;
+	const fields = after ? fieldsToRestore(c, now) : before;
+	if (!Object.keys(fields).length) return false;
+	const doc = { ...now, ...fields } as DocMap[Kind];
+	// The project or area it was in may be gone.
+	if ('projectId' in doc) {
+		const lost =
+			(doc.projectId && !data.projects[doc.projectId]) || (doc.areaId && !data.areas[doc.areaId]);
+		if (doc.projectId && !data.projects[doc.projectId]) doc.projectId = null;
+		if (doc.areaId && !data.areas[doc.areaId]) doc.areaId = null;
+		if (lost && !doc.projectId && !doc.areaId) doc.inbox = !isNote(doc);
+	} else if ('areaId' in doc && doc.areaId && !data.areas[doc.areaId]) doc.areaId = null;
+	pinned.delete(id);
+	put(kind, id, doc);
+	return true;
+}
+
+/** Takes back the last action that can still be undone, and says what it was. */
+export function undoLast() {
+	endStep();
+	while (steps.length) {
+		const step = steps.at(-1)!;
+		steps = steps.slice(0, -1);
+		if (!revert(step)) continue;
+		toast(undoneMessage([...step.values()]));
+		return;
+	}
+	toast('Nothing to undo');
+}
+
+// ------------------------------------------------------------ sending
 
 function enqueue(kind: Kind, id: string, doc: DocMap[Kind] | null, delay: number) {
 	const key = keyOf(kind, id);
@@ -314,6 +433,8 @@ function resetLocal() {
 	inflight.clear();
 	for (const kind of KINDS) for (const id of Object.keys(data[kind])) delete data[kind][id];
 	cursor = 0;
+	steps = [];
+	current = null;
 	savePending();
 	saveCache();
 }
@@ -397,23 +518,20 @@ export const say = (n: number, verb: string, rest: string) =>
 	toast(n > 1 ? `${verb} ${n} items ${rest}` : `${verb} ${rest}`);
 
 export function deleteTodos(ids: string[]) {
-	const copies = ids
-		.filter((id) => data.todos[id])
-		.map((id) => [id, $state.snapshot(data.todos[id]) as Todo] as const);
-	if (!copies.length) return;
-	for (const [id] of copies) {
-		pinned.delete(id);
-		remove('todos', id);
-	}
-	const first = copies[0][1];
-	toast(
-		copies.length > 1
-			? `Deleted ${copies.length} items`
-			: `Deleted “${first.title || (isNote(first) ? 'New Note' : 'New To-Do')}”`,
-		{
-			label: 'Undo',
-			fn: () => copies.forEach(([id, copy]) => put('todos', id, copy))
+	const gone = ids.filter((id) => data.todos[id]);
+	if (!gone.length) return;
+	const first = $state.snapshot(data.todos[gone[0]]) as Todo;
+	const undo = asOneStep(() => {
+		for (const id of gone) {
+			pinned.delete(id);
+			remove('todos', id);
 		}
+	});
+	toast(
+		gone.length > 1
+			? `Deleted ${gone.length} items`
+			: `Deleted “${first.title || (isNote(first) ? 'New Note' : 'New To-Do')}”`,
+		{ label: 'Undo', fn: undo }
 	);
 }
 export const deleteTodo = (id: string) => deleteTodos([id]);
@@ -552,46 +670,24 @@ export function completeProject(pid: string) {
 
 /** Deletes a project with its to-dos and notes. `undo` puts them all back. */
 export function deleteProject(pid: string) {
-	const project = $state.snapshot(data.projects[pid]) as Project;
-	const inside = Object.keys(data.todos)
-		.filter((id) => data.todos[id].projectId === pid)
-		.map((id) => [id, $state.snapshot(data.todos[id]) as Todo] as const);
-	for (const [id] of inside) remove('todos', id);
-	remove('projects', pid);
-	return {
-		count: inside.length,
-		undo() {
-			// Its area may have been deleted in the meantime.
-			const areaId = project.areaId && data.areas[project.areaId] ? project.areaId : null;
-			put('projects', pid, { ...project, areaId });
-			for (const [id, copy] of inside) put('todos', id, copy);
-		}
-	};
+	const inside = Object.keys(data.todos).filter((id) => data.todos[id].projectId === pid);
+	const undo = asOneStep(() => {
+		for (const id of inside) remove('todos', id);
+		remove('projects', pid);
+	});
+	return { count: inside.length, undo };
 }
 
 /** Deletes an area and keeps what was in it. `undo` brings the area back with its contents. */
 export function deleteArea(aid: string) {
-	const area = $state.snapshot(data.areas[aid]) as Area;
-	const projects = Object.keys(data.projects).filter((id) => data.projects[id].areaId === aid);
-	const todos = Object.keys(data.todos)
-		.filter((id) => data.todos[id].areaId === aid)
-		.map((id) => [id, $state.snapshot(data.todos[id]) as Todo] as const);
-	for (const id of projects) patch('projects', id, { areaId: null });
-	for (const [id] of todos) patch('todos', id, { areaId: null });
-	remove('areas', aid);
-	return {
-		undo() {
-			put('areas', aid, area);
-			// Leave alone anything that was moved somewhere else in the meantime.
-			for (const id of projects)
-				if (data.projects[id]?.areaId === null) patch('projects', id, { areaId: aid });
-			for (const [id, was] of todos) {
-				const t = data.todos[id];
-				if (t && t.areaId === null && t.projectId === was.projectId && t.inbox === was.inbox)
-					patch('todos', id, { areaId: aid });
-			}
-		}
-	};
+	const undo = asOneStep(() => {
+		for (const id in data.projects)
+			if (data.projects[id].areaId === aid) patch('projects', id, { areaId: null });
+		for (const id in data.todos)
+			if (data.todos[id].areaId === aid) patch('todos', id, { areaId: null });
+		remove('areas', aid);
+	});
+	return { undo };
 }
 
 export const hasDeadline = (t: Todo) => isDate(t.deadline);

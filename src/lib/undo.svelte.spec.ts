@@ -1,0 +1,219 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, today } from './dates';
+import { AREA_DEFAULTS, PROJECT_DEFAULTS, TODO_DEFAULTS, type Todo } from './types';
+
+type Store = typeof import('./store.svelte');
+let s: Store;
+let ui: (typeof import('./ui.svelte'))['ui'];
+let toasts: (typeof import('./toast.svelte'))['toasts'];
+
+const todo = (o: Partial<Todo> = {}): Todo => ({ ...TODO_DEFAULTS, title: 'Milk', ...o });
+const copy = () => JSON.parse(JSON.stringify(s.data)) as Store['data'];
+/** Ends the current action: what follows is a new undo step. */
+const next = () => Promise.resolve();
+const said = () => toasts.at(-1)?.msg;
+async function add(id: string, o: Partial<Todo> = {}) {
+	s.put('todos', id, todo(o));
+	await next();
+}
+
+beforeEach(async () => {
+	vi.stubGlobal('CSS', { escape: (x: string) => x }); // missing in jsdom
+	vi.resetModules();
+	localStorage.clear();
+	s = await import('./store.svelte');
+	({ ui } = await import('./ui.svelte'));
+	({ toasts } = await import('./toast.svelte'));
+	s.put('areas', 'home', { ...AREA_DEFAULTS, title: 'Home' });
+	s.put('projects', 'p', { ...PROJECT_DEFAULTS, title: 'Garden', areaId: 'home' });
+	await next();
+});
+afterEach(() => {
+	document.body.innerHTML = '';
+	vi.unstubAllGlobals();
+});
+
+describe('⌘Z', () => {
+	it.each<[string, Partial<Todo>, () => void]>([
+		['deleting', { projectId: 'p' }, () => s.deleteTodo('a')],
+		['completing', {}, () => s.completeTodo('a')],
+		['cancelling', {}, () => s.completeTodo('a', true)],
+		['reopening', { status: 'done', completedAt: 5 }, () => s.completeTodo('a')],
+		['moving to a project', { inbox: true }, () => s.dropOn(['a'], 'project:p')],
+		['moving to the Inbox', { projectId: 'p', when: '2026-01-01' }, () => s.dropOn(['a'], 'inbox')],
+		['rescheduling', { when: today(), evening: true }, () => s.setWhen('a', { someday: true })],
+		['tagging', { tags: ['x'] }, () => s.patch('todos', 'a', { tags: ['x', 'y'] })],
+		['a deadline', {}, () => s.patch('todos', 'a', { deadline: '2026-12-24' })],
+		['turning into a note', { when: today(), tags: ['x'] }, () => s.setType('a', 'note')],
+		['deleting the project', { projectId: 'p' }, () => s.deleteProject('p')],
+		['deleting the area', { areaId: 'home' }, () => s.deleteArea('home')],
+		['completing the project', { projectId: 'p' }, () => s.completeProject('p')]
+	])('takes back %s', async (_, start, act) => {
+		await add('a', start);
+		const before = copy();
+		act();
+		await next();
+		expect(copy()).not.toEqual(before);
+		s.undoLast();
+		expect(copy()).toEqual(before);
+	});
+
+	it('goes back one action at a time, then says there is nothing left', async () => {
+		await add('a');
+		s.setWhen('a', { date: today() });
+		await next();
+		s.completeTodo('a');
+		await next();
+		s.undoLast();
+		expect(s.data.todos.a).toMatchObject({ status: 'open', when: today() });
+		s.undoLast();
+		expect(s.data.todos.a.when).toBe(null);
+		s.undoLast();
+		expect(said()).toBe('Nothing to undo');
+		expect(s.data.todos.a.title).toBe('Milk');
+	});
+
+	it('takes back an action on several items at once', async () => {
+		await add('a');
+		await add('b');
+		const before = copy();
+		s.dropOn(['a', 'b'], 'someday');
+		await next();
+		s.undoLast();
+		expect(copy()).toEqual(before);
+		expect(said()).toBe('Undid changes to 2 items');
+	});
+
+	it('removes the next copy of a repeating to-do, unless it was edited', async () => {
+		const repeat = { freq: 'daily', interval: 1, mode: 'fixed' } as const;
+		await add('a', { when: today(), repeat });
+		const before = copy();
+		s.completeTodo('a');
+		await next();
+		s.undoLast();
+		expect(copy()).toEqual(before);
+
+		s.completeTodo('a');
+		await next();
+		const spawned = s.data.todos.a.spawnedId!;
+		s.patch('todos', spawned, { title: 'Oat milk' }, 500);
+		s.undoLast();
+		expect(s.data.todos.a.status).toBe('open');
+		expect(s.data.todos[spawned].title).toBe('Oat milk');
+	});
+
+	it('never deletes something new, or takes back typing', async () => {
+		await add('a', { title: '' });
+		s.patch('todos', 'a', { title: 'Written since' }, 500);
+		await next();
+		s.undoLast();
+		expect(s.data.todos.a.title).toBe('Written since');
+		expect(said()).toBe('Nothing to undo');
+	});
+
+	it('keeps what was changed since, here or on another device', async () => {
+		await add('a', { inbox: true, tags: ['x'] });
+		s.patch('todos', 'a', { tags: [], projectId: 'p', inbox: false });
+		await next();
+		// Arrives with a sync: no undo step.
+		Object.assign(s.data.todos.a, { title: 'Oat milk', projectId: null, areaId: 'home' });
+		s.undoLast();
+		expect(s.data.todos.a).toMatchObject({
+			title: 'Oat milk',
+			tags: ['x'],
+			projectId: null,
+			areaId: 'home',
+			inbox: false
+		});
+	});
+
+	it('skips an action that has nothing left to take back', async () => {
+		await add('a');
+		await add('b');
+		s.setWhen('a', { someday: true });
+		await next();
+		s.setWhen('b', { someday: true });
+		await next();
+		delete s.data.todos.b; // deleted on another device
+		s.undoLast();
+		expect(s.data.todos.a.when).toBe(null);
+		expect(s.data.todos.b).toBeUndefined();
+	});
+
+	it('puts a to-do in the Inbox when its project is gone', async () => {
+		await add('a', { projectId: 'p' });
+		s.deleteTodo('a');
+		await next();
+		delete s.data.projects.p; // deleted on another device
+		s.undoLast();
+		expect(s.data.todos.a).toMatchObject({ projectId: null, inbox: true });
+	});
+
+	it('does not repeat what the Undo button already did', async () => {
+		await add('a');
+		s.setWhen('a', { someday: true });
+		await next();
+		s.deleteTodo('a');
+		await next();
+		const button = toasts.at(-1)!.action!;
+		button.fn();
+		expect(s.data.todos.a.when).toBe('someday');
+		s.completeTodo('a');
+		await next();
+		button.fn(); // pressed twice
+		expect(s.data.todos.a.status).toBe('done');
+		s.undoLast();
+		s.undoLast();
+		expect(s.data.todos.a).toMatchObject({ status: 'open', when: null });
+	});
+
+	it('says what it brought back', async () => {
+		await add('a', { projectId: 'p' });
+		s.deleteTodo('a');
+		await next();
+		s.undoLast();
+		expect(said()).toBe('Restored “Milk”');
+		s.deleteProject('p');
+		s.undoLast();
+		expect(said()).toBe('Restored “Garden”');
+	});
+});
+
+describe('the shortcut', () => {
+	function press(target: Element, o: KeyboardEventInit = {}) {
+		const e = new KeyboardEvent('keydown', {
+			key: 'z',
+			metaKey: true,
+			bubbles: true,
+			cancelable: true,
+			...o
+		});
+		const heard = (x: Event) => ui.onKey(x as KeyboardEvent);
+		window.addEventListener('keydown', heard);
+		target.dispatchEvent(e);
+		window.removeEventListener('keydown', heard);
+		return e.defaultPrevented;
+	}
+
+	it('works with ⌘ and Ctrl, but leaves text fields and ⇧⌘Z alone', async () => {
+		await add('a');
+		s.setWhen('a', { date: addDays(today(), 1) });
+		await next();
+		const input = document.body.appendChild(document.createElement('input'));
+		expect(press(input)).toBe(false);
+		expect(press(document.body, { shiftKey: true, key: 'Z' })).toBe(false);
+		expect(s.data.todos.a.when).not.toBe(null);
+		expect(press(document.body, { metaKey: false, ctrlKey: true })).toBe(true);
+		expect(s.data.todos.a.when).toBe(null);
+	});
+
+	it('does not bring back a new to-do that was closed while empty', async () => {
+		ui.newTodo();
+		await next();
+		ui.closeCard();
+		await next();
+		expect(s.data.todos).toEqual({});
+		press(document.body);
+		expect(s.data.todos).toEqual({});
+	});
+});

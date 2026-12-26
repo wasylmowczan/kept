@@ -36,7 +36,9 @@ import {
 	say,
 	setWhen,
 	status,
-	uid
+	uid,
+	undoLast,
+	withoutUndo
 } from './store.svelte';
 import { toast } from './toast.svelte';
 import type { Todo } from './types';
@@ -227,7 +229,7 @@ class UI {
 		if (!id) return;
 		const t = data.todos[id];
 		if (!skipCleanup && isEmptyTodo(t)) {
-			remove('todos', id);
+			withoutUndo(() => remove('todos', id));
 			pinned.delete(id);
 			this.sel = null;
 		} else flushKey('todos', id);
@@ -370,6 +372,11 @@ class UI {
 		if (mod && k.toLowerCase() === 'a' && this.visible.length) {
 			e.preventDefault();
 			this.selectAll();
+			return;
+		}
+		if (mod && !e.shiftKey && !e.altKey && k.toLowerCase() === 'z') {
+			e.preventDefault();
+			undoLast();
 			return;
 		}
 		if (mod || (e.altKey && k !== 'ArrowUp' && k !== 'ArrowDown')) return;

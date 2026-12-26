@@ -22,6 +22,7 @@
 		['Edit tags', '#'],
 		['In Progress on / off', 'P'],
 		['Delete', '⌫'],
+		['Undo last change', '⌘Z'],
 		['Go to Inbox … Notes', '1 – 7'],
 		['Save & close card', '⌘Enter'],
 		['Hide / show sidebar', '⌘/'],

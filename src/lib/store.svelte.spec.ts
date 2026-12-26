@@ -357,6 +357,19 @@ describe('accounts', () => {
 		expect(JSON.stringify(localStorage)).not.toContain('Ann’s');
 	});
 
+	it('forgets what could be undone when someone else signs in', async () => {
+		server.todos.a = todo('Ann’s');
+		const s = await open();
+		s.deleteTodo('a');
+		await tick();
+		server.user = 'bob';
+		await s.syncNow();
+		s.undoLast();
+		await tick(1000);
+		expect(titles(s)).toEqual([]);
+		expect(server.accounts.bob ?? {}).toEqual({});
+	});
+
 	it('does not send one person’s changes to the next account in a tab left open', async () => {
 		const s = await open();
 		server.onWrite = server.onSync = signedOut;
