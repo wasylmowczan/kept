@@ -4,7 +4,7 @@ import * as appSchema from './schema';
 import * as authSchema from './auth-schema';
 
 const schema = { ...appSchema, ...authSchema };
-import { areas, projects, todos } from './schema';
+import { areas, projects, settings, todos } from './schema';
 import type { Area, Kind, Project, SyncResponse, SyncRow, Todo, TrashResponse } from '../../types';
 
 export const getDb = (d1: D1Database) => drizzle(d1, { schema });
@@ -88,6 +88,30 @@ export async function sync(db: Db, userId: string, since: number): Promise<SyncR
 	};
 }
 
+const todoIn = (d: Todo, updatedAt: number) => ({
+	type: d.type,
+	title: d.title,
+	notes: d.notes,
+	whenDate: d.when,
+	evening: d.evening,
+	deadline: d.deadline,
+	projectId: d.projectId,
+	areaId: d.areaId,
+	inbox: d.inbox,
+	tags: d.tags,
+	checklist: d.checklist,
+	status: d.status,
+	completedAt: d.completedAt,
+	sortOrder: d.order,
+	todayOrder: d.todayOrder,
+	repeat: d.repeat,
+	spawnedId: d.spawnedId,
+	inProgress: d.inProgress,
+	createdAt: d.createdAt,
+	updatedAt,
+	deleted: false
+});
+
 export async function upsert(
 	db: Db,
 	userId: string,
@@ -99,29 +123,7 @@ export async function upsert(
 	const key = { userId, id, updatedAt, deleted: false };
 	if (kind === 'todos') {
 		const d = doc as Todo;
-		const row = {
-			type: d.type,
-			title: d.title,
-			notes: d.notes,
-			whenDate: d.when,
-			evening: d.evening,
-			deadline: d.deadline,
-			projectId: d.projectId,
-			areaId: d.areaId,
-			inbox: d.inbox,
-			tags: d.tags,
-			checklist: d.checklist,
-			status: d.status,
-			completedAt: d.completedAt,
-			sortOrder: d.order,
-			todayOrder: d.todayOrder,
-			repeat: d.repeat,
-			spawnedId: d.spawnedId,
-			inProgress: d.inProgress,
-			createdAt: d.createdAt,
-			updatedAt,
-			deleted: false
-		};
+		const row = todoIn(d, updatedAt);
 		await db
 			.insert(todos)
 			.values({ ...row, ...key })
@@ -160,6 +162,53 @@ export async function upsert(
 			.onConflictDoUpdate({ target: [areas.userId, areas.id], set: row });
 	}
 	return updatedAt;
+}
+
+/**
+ * Saves a changed to-do, together with a new one if given, unless it was changed or deleted since
+ * `version` (its `updatedAt`) was read. Returns false in that case, and nothing is saved.
+ */
+export async function saveIfUnchanged(
+	db: Db,
+	userId: string,
+	id: string,
+	version: number,
+	doc: Todo,
+	extra?: { id: string; doc: Todo } | null
+): Promise<boolean> {
+	// Always newer than the version it replaces, even within the same millisecond.
+	const updatedAt = Math.max(Date.now(), version + 1);
+	const save = db
+		.update(todos)
+		.set(todoIn(doc, updatedAt))
+		.where(
+			and(
+				eq(todos.userId, userId),
+				eq(todos.id, id),
+				eq(todos.updatedAt, version),
+				eq(todos.deleted, false)
+			)
+		);
+	if (!extra) return (await save).meta.changes > 0;
+	const [, saved] = await db.batch([
+		db.insert(todos).values({ ...todoIn(extra.doc, updatedAt), userId, id: extra.id }),
+		save
+	]);
+	if (saved.meta.changes > 0) return true;
+	await db.delete(todos).where(and(eq(todos.userId, userId), eq(todos.id, extra.id)));
+	return false;
+}
+
+export async function saveTimeZone(db: Db, userId: string, timeZone: string) {
+	await db
+		.insert(settings)
+		.values({ userId, timeZone })
+		.onConflictDoUpdate({ target: settings.userId, set: { timeZone } });
+}
+
+export async function timeZoneOf(db: Db, userId: string): Promise<string> {
+	const [row] = await db.select().from(settings).where(eq(settings.userId, userId));
+	return row?.timeZone ?? 'UTC';
 }
 
 const TABLES = { todos, projects, areas };

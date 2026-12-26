@@ -1,7 +1,12 @@
+import { oauthProviderClient } from '@better-auth/oauth-provider/client';
 import { passkeyClient } from '@better-auth/passkey/client';
 import { createAuthClient } from 'better-auth/client';
 
-export const authClient = createAuthClient({ basePath: '/api/auth', plugins: [passkeyClient()] });
+export const authClient = createAuthClient({
+	basePath: '/api/auth',
+	// The second one passes on what an assistant asked for, so signing in continues with /connect.
+	plugins: [passkeyClient(), oauthProviderClient()]
+});
 
 /** Readable error text from a Better Auth client result. */
 export function authError(

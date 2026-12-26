@@ -214,6 +214,43 @@ export function nextCopy(t: Todo, td: string, now: number): Todo {
 	};
 }
 
+// -------------------------------------------------------------- changes
+// Shared by the app and the MCP server, so both change a to-do in the same way.
+
+export type WhenChoice = { date: string; evening?: boolean } | { someday: true } | null;
+
+/** The fields that schedule a to-do, or take its date away. */
+export function whenFields(p: WhenChoice): Partial<Todo> {
+	if (!p) return { when: null, evening: false };
+	if ('someday' in p) return { when: 'someday', evening: false, inbox: false };
+	return { when: p.date, evening: !!p.evening, inbox: false };
+}
+
+/** The fields that put an item in a project or area, or in neither. Only to-dos go to the Inbox. */
+export function homeFields(t: Todo, home: { projectId: string } | { areaId: string } | null) {
+	const none = { projectId: null, areaId: null, inbox: false };
+	if (home) return { ...none, ...home };
+	return isNote(t) ? none : { ...none, inbox: true, when: null, evening: false };
+}
+
+/** Completing or canceling an open to-do. `copy` is the next one if it repeats, to save as `copyId`. */
+export function complete(t: Todo, canceled: boolean, td: string, now: number, copyId: string) {
+	const copy = t.repeat && !canceled ? nextCopy(t, td, now) : null;
+	const fields: Partial<Todo> = {
+		status: canceled ? 'canceled' : 'done',
+		completedAt: now,
+		spawnedId: copy ? copyId : null
+	};
+	return { fields, copy };
+}
+
+/** Reopening a to-do. `drop` is the id of its next copy, if that was not completed or renamed. */
+export function reopen(data: Data, t: Todo) {
+	const copy = t.spawnedId ? data.todos[t.spawnedId] : undefined;
+	const fields: Partial<Todo> = { status: 'open', completedAt: null, spawnedId: null };
+	return { fields, drop: copy && isOpen(copy) && copy.title === t.title ? t.spawnedId : null };
+}
+
 // ---------------------------------------------------------------- views
 
 export interface Section {

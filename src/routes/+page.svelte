@@ -6,6 +6,7 @@
 	import { capture, play } from '#lib/motion.ts';
 	import { listenForSwipes } from '#lib/swipe.ts';
 	import { data, pinned, startSync, status } from '#lib/store.svelte.ts';
+	import { reportTimeZone } from '#lib/time-zone.ts';
 	import { ui } from '#lib/ui.svelte.ts';
 	import AccountModal from '#lib/components/AccountModal.svelte';
 	import Board from '#lib/components/Board.svelte';
@@ -21,6 +22,7 @@
 
 	onMount(() => {
 		startSync();
+		void reportTimeZone();
 		const tickDay = setInterval(() => {
 			const td = today();
 			if (td !== ui.td) ui.td = td;

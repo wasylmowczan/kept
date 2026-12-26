@@ -22,6 +22,10 @@
 			"migrations_dir": "drizzle"
 		}
 	],
+	// How often one person's assistants may call /mcp.
+	"ratelimits": [
+		{ "name": "MCP_LIMIT", "namespace_id": "4501", "simple": { "limit": 120, "period": 60 } }
+	],
 	"vars": {
 		// Public. From Google Cloud console → APIs & Services → Credentials → your OAuth client.
 		"GOOGLE_CLIENT_ID": "YOUR_GOOGLE_CLIENT_ID",

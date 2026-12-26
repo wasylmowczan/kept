@@ -1,5 +1,28 @@
 import type { Handle } from '@sveltejs/kit/hooks';
+import { canConnect } from '#lib/server/auth-options.ts';
 import { AuthNotConfigured, getAuth } from '#lib/server/auth.ts';
+import { serveMcp } from '#lib/server/mcp.ts';
+
+/** Called by assistants, not browsers: no page to come from, and no cookies that could be misused. */
+const NO_ORIGIN = ['/api/auth/oauth2/token', '/api/auth/oauth2/revoke'];
+
+/**
+ * Whether another website may be behind this request, sent with the person's cookies. SvelteKit has
+ * the same check, but without exceptions, so it is turned off in vite.config.ts.
+ */
+function isCrossSiteForm(request: Request, url: URL) {
+	if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return false;
+	if (request.headers.get('origin') === url.origin || NO_ORIGIN.includes(url.pathname))
+		return false;
+	const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+	// Browsers send these to other sites without asking first.
+	return (
+		!type ||
+		type === 'application/x-www-form-urlencoded' ||
+		type === 'multipart/form-data' ||
+		type.startsWith('text/')
+	);
+}
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const { pathname, origin } = event.url;
@@ -12,8 +35,17 @@ export const handle: Handle = async ({ event, resolve }) => {
 		throw e;
 	}
 
-	// Better Auth's own endpoints: Google redirect and callback, passkeys, sessions, sign-out.
-	if (pathname.startsWith('/api/auth/')) return auth.handler(event.request);
+	if (pathname === '/mcp') {
+		if (canConnect(origin)) return serveMcp(event.request, auth);
+		return new Response('Connecting an assistant needs HTTPS.', { status: 404 });
+	}
+	if (isCrossSiteForm(event.request, event.url))
+		return Response.json({ error: 'Cross-site requests are not allowed' }, { status: 403 });
+
+	// Better Auth's own endpoints: Google redirect and callback, passkeys, sessions, sign-out, and
+	// OAuth for assistants, which starts from the two /.well-known documents.
+	if (pathname.startsWith('/api/auth/') || pathname.startsWith('/.well-known/oauth-'))
+		return auth.handler(event.request);
 
 	const { response: session, headers } = await auth.api.getSession({
 		headers: event.request.headers,
@@ -37,9 +69,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// Pass on refreshed session cookies.
 	const cookies = headers.getSetCookie();
-	if (cookies.length) {
+	if (cookies.length || pathname === '/connect') {
 		response = new Response(response.body, response);
 		for (const c of cookies) response.headers.append('set-cookie', c);
+		// No other site may show the page that gives access, or trick someone into clicking on it.
+		if (pathname === '/connect')
+			response.headers.set('content-security-policy', "frame-ancestors 'none'");
 	}
 	return response;
 };

@@ -37,6 +37,7 @@ describe('signed out', () => {
 		const before = await rows('todos');
 		const res = await app.request(`http://kept.test${path}`, {
 			method,
+			headers: { 'content-type': 'application/json' },
 			body: method === 'PUT' ? JSON.stringify(todo('Hacked')) : undefined
 		});
 		expect(res.status).toBe(401);
@@ -55,6 +56,20 @@ describe('signed out', () => {
 		expect(res.status).toBe(303);
 		expect(res.headers.get('location')).toBe('/login');
 	});
+});
+
+describe('requests from other websites', () => {
+	it.each(['application/x-www-form-urlencoded', 'text/plain', undefined])(
+		'are refused with content type %s',
+		async (type) => {
+			await ann.put('todos/a', todo('Mine'));
+			const res = await app.request('http://kept.test/api/todos/a', {
+				method: 'DELETE',
+				headers: { origin: 'https://elsewhere.test', ...(type ? { 'content-type': type } : {}) }
+			});
+			expect(res.status).toBe(403);
+		}
+	);
 });
 
 describe('each person only reaches their own items', () => {

@@ -4,12 +4,15 @@
 	import { authClient, authError } from '../auth-client';
 	import { signOut } from '../store.svelte';
 	import { ui } from '../ui.svelte';
+	import type { Connection } from '../types';
 	import Icon from './Icon.svelte';
 
 	type Key = { id: string; name?: string | null; createdAt: string | Date; deviceType?: string };
 	let user = $state<{ name: string; email: string; image?: string | null } | null>(null);
 	let keys = $state<Key[]>([]);
+	let apps = $state<Connection[]>([]);
 	let msg = $state('');
+	let appMsg = $state('');
 	let busy = $state(false);
 	let leaving = $state(false);
 	const supported = typeof window !== 'undefined' && !!window.PublicKeyCredential;
@@ -20,7 +23,22 @@
 		const k = await authClient.passkey.listUserPasskeys();
 		keys = (k.data as Key[] | null) ?? [];
 	}
-	onMount(() => void load());
+	async function loadApps() {
+		const res = await fetch('/api/connections').catch(() => null);
+		if (res?.ok) apps = (await res.json()) as Connection[];
+		else appMsg = 'Could not load the connected assistants.';
+	}
+	onMount(() => {
+		void load();
+		void loadApps();
+	});
+
+	async function disconnect(app: Connection) {
+		const url = `/api/connections?id=${encodeURIComponent(app.id)}`;
+		const res = await fetch(url, { method: 'DELETE' }).catch(() => null);
+		appMsg = res?.ok ? `${app.name} is disconnected.` : `Could not disconnect ${app.name}.`;
+		if (res?.ok) await loadApps();
+	}
 
 	function deviceName() {
 		const ua = navigator.userAgent;
@@ -55,7 +73,7 @@
 		leaving = false;
 	}
 
-	const when = (d: string | Date) =>
+	const when = (d: string | number | Date) =>
 		new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 </script>
 
@@ -105,6 +123,31 @@
 				<p class="sub">This browser does not support passkeys.</p>
 			{/if}
 			{#if msg}<p class="msg" role="status">{msg}</p>{/if}
+
+			<h4>Assistants</h4>
+			<p class="sub">
+				Let Claude or another AI assistant work with your to-dos. In its settings, add a connector
+				(MCP server) with this address:
+			</p>
+			<code class="address">{location.origin}/mcp</code>
+			{#each apps as a (a.id)}
+				<div class="key">
+					<Icon n="link" />
+					<span class="key-name"
+						>{a.name}<small
+							>{a.canWrite ? 'Can read and change' : 'Can only read'} · Connected {when(
+								a.createdAt
+							)}</small
+						></span
+					>
+					<button
+						class="btn ghost"
+						aria-label={'Disconnect ' + a.name}
+						onclick={() => disconnect(a)}>Disconnect</button
+					>
+				</div>
+			{/each}
+			{#if appMsg}<p class="msg" role="status">{appMsg}</p>{/if}
 
 			<div class="foot">
 				<button class="btn ghost" onclick={leave} disabled={leaving}
@@ -197,6 +240,15 @@
 		margin: 0;
 		font-size: 13px;
 		color: var(--accent);
+	}
+	.address {
+		align-self: flex-start;
+		padding: 4px 8px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		font-size: 13px;
+		user-select: all;
+		overflow-wrap: anywhere;
 	}
 	.foot {
 		border-top: 1px solid var(--line);

@@ -36,6 +36,7 @@ There is no shared Kept service to sign up for. Each person runs their own copy 
 - **Fast to use:** drag and drop, swipes, multi-select, Quick Find and [keyboard shortcuts](#keyboard-shortcuts).
 - **Keeps working when the connection drops:** changes in an open tab are saved in the browser and sent when you're back online. Opening the app still needs a connection.
 - **Sync** between your devices, every 30 seconds and whenever you return to the tab.
+- **AI assistants:** [connect Claude or another MCP client](#connect-an-assistant) to ask what's on today, add to-dos or move them.
 - **Sign-in** with Google or a passkey. Each person sees only their own lists.
 - **Light and dark**, following your system.
 
@@ -136,12 +137,31 @@ Open the `workers.dev` URL, choose **Continue with Google**, then open the accou
 
 The Worker secrets (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`) stay in Cloudflare and are not needed in GitHub.
 
+## Connect an assistant
+
+Kept has a built-in [MCP](https://modelcontextprotocol.io/) server, so Claude and other assistants can work with your to-dos: "what's on today?", "add milk to my inbox", "move the report to Friday". It is part of the Worker you deployed; there is nothing to install.
+
+1. In Kept, open the account menu (top right) and copy the address under **Assistants**: `https://kept.<your-subdomain>.workers.dev/mcp`.
+2. Add it to your assistant:
+   - **Claude** (web, desktop and phone): **Settings → Connectors → Add custom connector**, and paste the address.
+   - **Claude Code:** `claude mcp add --transport http kept <address>`, then `/mcp` to sign in.
+   - **Others:** add a remote (HTTP) MCP server that signs in with OAuth.
+3. Your browser opens Kept. Sign in if needed, choose whether the assistant can change things or only read them, and select **Connect**.
+
+To disconnect an assistant, open the account menu again. That takes effect immediately.
+
+- **What it can do:** list, search, add, change, complete, cancel, reopen and delete to-dos and notes, and add projects. Deleted items go to the Trash. It can't empty the Trash, delete projects or see your account.
+- **What it can see:** everything in your Kept, but nobody else's. What it reads is handled by the assistant's provider under their terms.
+- **When changes appear:** in an open Kept within about 30 seconds, or when you return to the tab. If you edit an item in an open tab before that, your version replaces the assistant's.
+- **"Today"** follows the time zone of the browser you last opened Kept in.
+
 ## How sign-in works
 
 - [Better Auth](https://www.better-auth.com/) runs inside the Worker at `/api/auth/*` and stores users, sessions, linked Google accounts and passkeys in D1 (`src/lib/server/db/auth-schema.ts`, migration `drizzle/0001_auth.sql`).
 - Accounts are created with Google. Passkeys are added to an existing account from the account menu; they can't create an account on their own.
 - `src/hooks.server.ts` reads the session on every request. Pages redirect to `/login`, and `/api/*` answers `401`. Every to-do row is stored under the signed-in user's id.
 - Sessions last 90 days and are refreshed at most once a day. A short-lived signed cookie cache saves a D1 lookup on most requests.
+- Assistants sign in with OAuth, also through Better Auth, and get an access token that lasts an hour and is only valid for `/mcp`. Any app may ask to connect, but gets nothing until you approve it on `/connect`; `/mcp` checks that approval on every request.
 - The browser's offline copy is tied to the account. If a different account signs in on the same browser, the previous copy is discarded before anything is sent.
 - After changing the auth options in `auth-options.ts` (for example adding a plugin), run `npm run auth:schema` to regenerate the tables and a migration.
 
@@ -172,8 +192,11 @@ src/
   routes/
     +page.svelte           App shell
     login/+page.svelte     Sign-in page (Google, passkey)
+    connect/+page.svelte   Where you approve an assistant
     api/sync/+server.ts    GET incremental sync
     api/trash/+server.ts   GET what was deleted, DELETE to empty the Trash
+    api/settings/…         PUT the time zone
+    api/connections/…      GET the connected assistants, DELETE to disconnect one
     api/[kind]/[id]/…      PUT upsert, DELETE soft delete (kind = todos | projects | areas; notes are todos with type 'note')
   lib/
     types.ts               Shared document types
@@ -190,7 +213,9 @@ src/
     components/            Svelte components (rows, card, sidebar, popovers, modals, account)
     server/
       auth.ts              Better Auth instance: D1, sign-up allowlist, owner data hand-over
-      auth-options.ts      Options shared with the schema generator (Google, passkey, sessions)
+      auth-options.ts      Options shared with the schema generator (Google, passkey, sessions, assistants)
+      mcp.ts               The MCP server at /mcp: its tools and who may use them
+      connections.ts       The assistants a person has connected
       validate.ts          Request body validation
       db/schema.ts         Drizzle schema (to-dos, projects, areas)
       db/auth-schema.ts    Drizzle schema for Better Auth (generated)
@@ -219,11 +244,12 @@ drizzle/                   SQL migrations (generated by drizzle-kit, applied by 
 
 - **Rules** (`dates.spec.ts`, `model.spec.ts`): the date parser, which list a to-do belongs to, ordering and repeats.
 - **API, sync and sign-up** (`src/lib/server/*.spec.ts`): the real request handler and routes against an empty in-memory D1 database with every migration applied. Google is faked, so sign-in runs the real callback.
+- **Assistants** (`mcp.spec.ts`): the official MCP client signs in and uses every tool.
 - **Browser data** (`store.svelte.spec.ts`, `undo.svelte.spec.ts`): the write queue, retries, reloads, switching accounts and undo, in jsdom with a stand-in server. Files that use Svelte runes or browser APIs end in `.svelte.spec.ts`.
 
 ### Browser tests
 
-The tests in `e2e/` use the built app the way a person does, in Chromium and WebKit (Safari's engine): dragging, keyboard shortcuts, swiping on a phone-sized screen, working offline, undo and signing out.
+The tests in `e2e/` use the built app the way a person does, in Chromium and WebKit (Safari's engine): dragging, keyboard shortcuts, swiping on a phone-sized screen, working offline, undo, signing out and connecting an assistant.
 
 ```sh
 npx playwright install chromium webkit   # once

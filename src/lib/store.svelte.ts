@@ -5,7 +5,19 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { addDays, isDate, today, fmtShort } from './dates';
 import { fieldsToRestore, isUndoable, same, undoneMessage, type Change } from './history';
-import { isEmptyTodo, isNote, isOpen, nextCopy, placeArea, placeProject, type Data } from './model';
+import {
+	complete,
+	homeFields,
+	isEmptyTodo,
+	isNote,
+	isOpen,
+	placeArea,
+	placeProject,
+	reopen,
+	whenFields,
+	type Data,
+	type WhenChoice
+} from './model';
 import { authClient } from './auth-client';
 import { toast } from './toast.svelte';
 import { docOf, type TrashEntry } from './trash';
@@ -530,24 +542,20 @@ export function completeTodo(id: string, canceled = false) {
 	const t = data.todos[id];
 	if (!t || isNote(t)) return;
 	if (!isOpen(t)) {
-		const s = t.spawnedId ? data.todos[t.spawnedId] : undefined;
-		if (s && isOpen(s) && s.title === t.title) remove('todos', t.spawnedId!);
-		patch('todos', id, { status: 'open', completedAt: null, spawnedId: null });
+		const { fields, drop } = reopen(data, t);
+		if (drop) remove('todos', drop);
+		patch('todos', id, fields);
 		return;
 	}
-	let spawnedId: string | null = null;
-	if (t.repeat && !canceled) {
-		spawnedId = uid();
-		const copy = nextCopy($state.snapshot(t) as Todo, today(), Date.now());
+	const spawnedId = uid();
+	const doc = $state.snapshot(t) as Todo;
+	const { fields, copy } = complete(doc, canceled, today(), Date.now(), spawnedId);
+	if (copy) {
 		put('todos', spawnedId, copy);
 		toast(`Next “${t.title || 'to-do'}” scheduled for ${fmtShort(copy.when!)}`);
 	}
 	recentlyDone.add(id);
-	patch('todos', id, {
-		status: canceled ? 'canceled' : 'done',
-		completedAt: Date.now(),
-		spawnedId
-	});
+	patch('todos', id, fields);
 }
 
 /** Says what happened: "Moved to Garden", or "Moved 3 items to Garden". */
@@ -573,14 +581,12 @@ export function deleteTodos(ids: string[]) {
 }
 export const deleteTodo = (id: string) => deleteTodos([id]);
 
-export type WhenChoice = { date: string; evening?: boolean } | { someday: true } | null;
+export type { WhenChoice };
 
 export function setWhen(id: string, p: WhenChoice) {
 	const t = data.todos[id];
 	if (!t || isNote(t)) return;
-	if (!p) patch('todos', id, { when: null, evening: false });
-	else if ('someday' in p) patch('todos', id, { when: 'someday', evening: false, inbox: false });
-	else patch('todos', id, { when: p.date, evening: !!p.evening, inbox: false });
+	patch('todos', id, whenFields(p));
 }
 
 /** Turn a to-do into a note or back. A note drops its dates, repeat and progress. */
@@ -643,18 +649,12 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 		return ['Turned', 'into a note'];
 	}
 	if (isNote(t) && (kind === 'notes' || kind === 'inbox')) {
-		patch('todos', id, { projectId: null, areaId: null, inbox: false });
+		patch('todos', id, homeFields(t, null));
 		return ['Moved', 'to Notes'];
 	}
 	switch (kind) {
 		case 'inbox':
-			patch('todos', id, {
-				inbox: true,
-				projectId: null,
-				areaId: null,
-				when: null,
-				evening: false
-			});
+			patch('todos', id, homeFields(t, null));
 			return ['Moved', 'to Inbox'];
 		case 'today':
 			patch('todos', id, { when: td, evening: false, inbox: false });
@@ -673,11 +673,11 @@ function moveTo(id: string, target: string): [string, string] | 'stays' | null {
 			return null;
 		case 'project':
 			if (!data.projects[ref]) return null;
-			patch('todos', id, { projectId: ref, areaId: null, inbox: false });
+			patch('todos', id, homeFields(t, { projectId: ref }));
 			return ['Moved', `to ${data.projects[ref].title || 'New Project'}`];
 		case 'area':
 			if (!data.areas[ref]) return null;
-			patch('todos', id, { areaId: ref, projectId: null, inbox: false });
+			patch('todos', id, homeFields(t, { areaId: ref }));
 			return ['Moved', `to ${data.areas[ref].title || 'New Area'}`];
 	}
 	return null;
